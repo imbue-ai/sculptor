@@ -115,6 +115,14 @@ describe("the span's own stretch of text", () => {
     });
   });
 
+  it("leaves no separator behind when the words heard come to nothing", () => {
+    let span = openSpan({ text: "Saythere", selectionStart: 3, selectionEnd: 3 });
+    span = setTentative({ span, words: "um" });
+    span = clearTentative(span);
+    expect(renderSpanInsert(span)).toEqual({ shown: "", saved: "", wordsStart: 0, wordsEnd: 0 });
+    expect(renderSpan(span).text).toBe("Saythere");
+  });
+
   it("saves nothing in place of the selection while only unfinished words are heard", () => {
     const span = setTentative({
       span: openSpan({ text: "Keep this and drop that.", selectionStart: 14, selectionEnd: 23 }),

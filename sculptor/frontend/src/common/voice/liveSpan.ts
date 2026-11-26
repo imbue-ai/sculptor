@@ -129,11 +129,10 @@ export const renderSpanInsert = (span: LiveSpan): SpanInsert => {
   if (!span.hasHeardWords) {
     return { shown: span.selected, saved: span.selected, wordsStart: 0, wordsEnd: span.selected.length };
   }
-  const shown = fitWords({
-    words: joinWords([span.finalText, span.tentativeText]),
-    before: span.before,
-    after: span.after,
-  });
+  const words = joinWords([span.finalText, span.tentativeText]);
+  // Words that came to nothing (a tail cleared with no final words) leave no separators behind either.
+  if (words === "") return { shown: "", saved: "", wordsStart: 0, wordsEnd: 0 };
+  const shown = fitWords({ words, before: span.before, after: span.after });
   const saved =
     span.finalText === ""
       ? ""
