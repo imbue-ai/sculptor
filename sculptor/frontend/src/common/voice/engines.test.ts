@@ -21,9 +21,9 @@ describe("the engine registry", () => {
   });
 
   it("gives sub-second audio a sentence's worth of tokens and longer audio room in proportion", () => {
-    const spec = ENGINES["moonshine-base"];
-    expect(maxTokensFor({ spec, seconds: 0.4 })).toBe(16);
-    expect(maxTokensFor({ spec, seconds: 10 })).toBe(75);
+    const { maxTokensPerSecond } = ENGINES["moonshine-base"];
+    expect(maxTokensFor({ maxTokensPerSecond, seconds: 0.4 })).toBe(16);
+    expect(maxTokensFor({ maxTokensPerSecond, seconds: 10 })).toBe(75);
   });
 });
 

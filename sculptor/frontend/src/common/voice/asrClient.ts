@@ -1,16 +1,18 @@
-// The main-thread handle on the ASR worker: init handshake, one-at-a-time
-// transcribe RPC (the engine's FIFO chain guarantees a single outstanding
-// request), and death detection. A dead client stays dead — the engine drops it
-// and spawns a fresh one, reloading the pipeline (local-vocal's worker-reload
-// pattern).
+// The main-thread handle on the ASR worker: init handshake with load progress,
+// one-at-a-time transcribe RPC (the page's speech model keeps a single request
+// outstanding), and death detection. A dead client stays dead — the speech
+// model drops it and spawns a fresh one, reloading the pipeline (local-vocal's
+// worker-reload pattern).
 
 import type { AsrWorkerInit, AsrWorkerResponse } from "./asrWorker.ts";
+import type { Device } from "./engines.ts";
 
 export type AsrClientConfig = Omit<AsrWorkerInit, "type">;
 
 export type AsrClient = {
-  /** Resolves once the worker's pipeline is loaded; rejects on init failure. */
-  ready: Promise<void>;
+  /** Resolves with the device the pipeline loaded on (the worker may fall back to WebAssembly); rejects on init
+   *  failure. */
+  ready: Promise<Device>;
   isDead: boolean;
   transcribe(audio: Float32Array): Promise<string>;
   dispose(): void;
@@ -18,15 +20,20 @@ export type AsrClient = {
 
 type PendingRequest = { resolve: (text: string) => void; reject: (error: Error) => void };
 
-export const createAsrClient = (config: AsrClientConfig): AsrClient => {
+export const createAsrClient = (inputs: {
+  config: AsrClientConfig;
+  /** How far the model's load has got, in bytes of its weights. */
+  onProgress: (loadedBytes: number, totalBytes: number) => void;
+}): AsrClient => {
+  const { config, onProgress } = inputs;
   const worker = new Worker(new URL("./asrWorker.ts", import.meta.url), { type: "module" });
   const pending = new Map<number, PendingRequest>();
   let nextId = 0;
-  let resolveReady: () => void = () => undefined;
+  let resolveReady: (device: Device) => void = () => undefined;
   let rejectReady: (error: Error) => void = () => undefined;
 
   const client: AsrClient = {
-    ready: new Promise<void>((resolve, reject) => {
+    ready: new Promise<Device>((resolve, reject) => {
       resolveReady = resolve;
       rejectReady = reject;
     }),
@@ -66,8 +73,11 @@ export const createAsrClient = (config: AsrClientConfig): AsrClient => {
   worker.onmessage = (event: MessageEvent<AsrWorkerResponse>): void => {
     const response = event.data;
     switch (response.type) {
+      case "progress":
+        onProgress(response.loadedBytes, response.totalBytes);
+        break;
       case "ready":
-        resolveReady();
+        resolveReady(response.device);
         break;
       case "init-error":
         die(new Error(response.message));
