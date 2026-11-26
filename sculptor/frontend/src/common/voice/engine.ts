@@ -34,6 +34,7 @@ import { getSessionToken, SESSION_TOKEN_HEADER_NAME } from "~/common/utils/sessi
 
 import { type AsrClient, createAsrClient } from "./asrClient.ts";
 import type { VoiceEngine, VoiceEngineEvents, VoiceEngineState, VoiceErrorKind } from "./engineContract.ts";
+import { ENGINES } from "./engines.ts";
 import { withVoiceModelFetchAuth } from "./fetchAuth.ts";
 import { StreamingTurn } from "./streamingTurn.ts";
 
@@ -81,12 +82,17 @@ const ensureAsrClient = async (): Promise<AsrClient> => {
   sharedAsrClientCreation ??= (async (): Promise<AsrClient> => {
     const { device, dtype } = await pickAsrDevice();
     const client = createAsrClient({
-      modelsBaseUrl: voiceModelsBase(),
-      wasmBaseUrl: `${appAssetBase()}transformers-ort/`,
-      token: getSessionToken() ?? null,
-      tokenParam: SESSION_TOKEN_HEADER_NAME,
-      device,
-      dtype,
+      config: {
+        modelId: ENGINES["moonshine-base"].modelId,
+        maxTokensPerSecond: ENGINES["moonshine-base"].maxTokensPerSecond,
+        modelsBaseUrl: voiceModelsBase(),
+        wasmBaseUrl: `${appAssetBase()}transformers-ort/`,
+        token: getSessionToken() ?? null,
+        tokenParam: SESSION_TOKEN_HEADER_NAME,
+        device,
+        dtype,
+      },
+      onProgress: (): void => undefined,
     });
     sharedAsrClient = client;
     return client;

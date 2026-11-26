@@ -64,8 +64,8 @@ export const engineWindowSeconds = (spec: EngineSpec): { softCapSeconds: number;
 
 /** The decoder cap for `seconds` of audio: `max(16, ceil(seconds * maxTokensPerSecond) + 10)`, so sub-second
  *  audio still gets a sentence's worth of tokens (the runtime's own `floor(seconds) * 6` gives it one). */
-export const maxTokensFor = (inputs: { spec: EngineSpec; seconds: number }): number =>
-  Math.max(16, Math.ceil(inputs.seconds * inputs.spec.maxTokensPerSecond) + 10);
+export const maxTokensFor = (inputs: { maxTokensPerSecond: number; seconds: number }): number =>
+  Math.max(16, Math.ceil(inputs.seconds * inputs.maxTokensPerSecond) + 10);
 
 /** The part of a navigator the device pick reads: WebGPU's entry point, where the browser has it. */
 export type GpuNavigatorLike = {

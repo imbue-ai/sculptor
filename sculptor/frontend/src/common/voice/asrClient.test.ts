@@ -22,14 +22,21 @@ const CONFIG = {
   wasmBaseUrl: "https://app.test/vendor/voice/transformers-ort/",
   token: null,
   tokenParam: "x-session-token",
+  modelId: "onnx-community/moonshine-base-ONNX",
+  maxTokensPerSecond: 6.5,
   device: "wasm" as const,
   dtype: "q8" as const,
 };
 
-let createAsrClient: (config: AsrClientConfig) => AsrClient;
+let createAsrClient: (inputs: {
+  config: AsrClientConfig;
+  onProgress: (loadedBytes: number, totalBytes: number) => void;
+}) => AsrClient;
 
-const makeClient = (): { client: AsrClient; worker: FakeWorker } => {
-  const client = createAsrClient(CONFIG);
+const makeClient = (
+  onProgress: (loadedBytes: number, totalBytes: number) => void = (): void => undefined,
+): { client: AsrClient; worker: FakeWorker } => {
+  const client = createAsrClient({ config: CONFIG, onProgress });
   const worker = FakeWorker.instances[FakeWorker.instances.length - 1];
   return { client, worker };
 };
@@ -50,15 +57,24 @@ describe("createAsrClient", () => {
     const { client, worker } = makeClient();
 
     expect(worker.postMessage).toHaveBeenCalledWith({ type: "init", ...CONFIG });
-    worker.emit({ type: "ready" });
+    worker.emit({ type: "ready", device: "wasm" });
 
-    await expect(client.ready).resolves.toBeUndefined();
+    await expect(client.ready).resolves.toBe("wasm");
     expect(client.isDead).toBe(false);
+  });
+
+  it("hands on how far the model's load has got", () => {
+    const onProgress = vi.fn();
+    const { worker } = makeClient(onProgress);
+
+    worker.emit({ type: "progress", loadedBytes: 40, totalBytes: 400 });
+
+    expect(onProgress).toHaveBeenCalledWith(40, 400);
   });
 
   it("transfers audio buffers and resolves the matching result", async () => {
     const { client, worker } = makeClient();
-    worker.emit({ type: "ready" });
+    worker.emit({ type: "ready", device: "wasm" });
 
     const request = client.transcribe(new Float32Array([1, 2, 3]));
 
@@ -75,7 +91,7 @@ describe("createAsrClient", () => {
 
   it("rejects the matching request on a transcribe error without dying", async () => {
     const { client, worker } = makeClient();
-    worker.emit({ type: "ready" });
+    worker.emit({ type: "ready", device: "wasm" });
 
     const request = client.transcribe(new Float32Array(4));
     const [message] = worker.postMessage.mock.calls[1] as [{ id: number }];
@@ -97,7 +113,7 @@ describe("createAsrClient", () => {
 
   it("dies on a worker crash: pending requests reject and later ones refuse", async () => {
     const { client, worker } = makeClient();
-    worker.emit({ type: "ready" });
+    worker.emit({ type: "ready", device: "wasm" });
     await client.ready;
 
     const pending = client.transcribe(new Float32Array(4));

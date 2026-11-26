@@ -241,12 +241,17 @@ describe("createVoiceEngine model configuration", () => {
     await engine.start();
 
     expect(h.createAsrClient).toHaveBeenCalledWith({
-      modelsBaseUrl: "https://backend.test/api/v1/voice-models/",
-      wasmBaseUrl: expect.stringContaining("/vendor/voice/transformers-ort/"),
-      token: null,
-      tokenParam: "x-session-token",
-      device: "wasm",
-      dtype: "q8",
+      config: {
+        modelId: "onnx-community/moonshine-base-ONNX",
+        maxTokensPerSecond: 6.5,
+        modelsBaseUrl: "https://backend.test/api/v1/voice-models/",
+        wasmBaseUrl: expect.stringContaining("/vendor/voice/transformers-ort/"),
+        token: null,
+        tokenParam: "x-session-token",
+        device: "wasm",
+        dtype: "q8",
+      },
+      onProgress: expect.any(Function),
     });
   });
 
