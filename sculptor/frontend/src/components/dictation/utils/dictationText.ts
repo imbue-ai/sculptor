@@ -1,16 +1,7 @@
+import type { DictationButtonState } from "~/common/hooks/useDictation.ts";
 import type { SpeechModelProgress } from "~/common/voice/speechModel.ts";
 
-/**
- * What the mic shows, which is also the value of its `data-dictation-state`. The first three are the speech
- * model's, as the composer sees it; the rest are dictation's own.
- *
- * - `load-needed`: the model is not loaded, whether it was never downloaded, is downloaded but not in memory,
- *   or is loading with its load not shown. A press loads it, shows the load, and goes on to dictate.
- * - `loading`: the model's load is being shown.
- * - `ready`: the model is loaded. A press dictates.
- * - `starting`, `listening`, `stopping`: a dictation is running.
- */
-export type DictationButtonState = "load-needed" | "loading" | "ready" | "starting" | "listening" | "stopping";
+export type { DictationButtonState } from "~/common/hooks/useDictation.ts";
 
 /** The one-time download a first load of the speech model is; `totalBytes` is undefined when its size is not
  *  known. */
