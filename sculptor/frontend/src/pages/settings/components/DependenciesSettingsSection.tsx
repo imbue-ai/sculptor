@@ -17,7 +17,7 @@ import { useAtomValue } from "jotai";
 import { type ReactElement, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { useVoiceModelsInstall } from "~/common/hooks/useVoiceEntry.ts";
+import { useVoiceModelsInstall } from "~/common/hooks/useVoiceModelsInstall.ts";
 
 import { type DependencyInfo, ElementIds, type UserConfigField } from "../../../api";
 import { getBackendCapabilities } from "../../../common/state/atoms/backendCapabilities";
@@ -313,7 +313,7 @@ export const DependenciesSettingsSection = ({ onSettingChange }: DependenciesSet
 
       <SettingRow
         title="Status"
-        description="On-device speech-to-text models for voice entry (~316 MB), downloaded on demand and stored locally — never bundled with the app."
+        description="On-device speech-to-text models for dictation (~350 MB), downloaded on demand and stored locally — never bundled with the app."
       >
         <Flex align="center" gap="2" data-testid={ElementIds.SETTINGS_VOICE_MODELS_STATUS}>
           {dependenciesStatus === null ? (
@@ -349,7 +349,7 @@ export const DependenciesSettingsSection = ({ onSettingChange }: DependenciesSet
           ) : (
             <Flex direction="column" gap="2" align="start">
               <Text size="2" color="gray">
-                Not downloaded — models download the first time you use voice entry
+                Not downloaded — models download the first time you dictate
               </Text>
               <Button
                 variant="soft"

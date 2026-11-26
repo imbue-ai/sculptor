@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DependenciesStatus, DependencyInfo } from "~/api";
-import { useVoiceModelsInstall } from "~/common/hooks/useVoiceEntry";
+import { useVoiceModelsInstall } from "~/common/hooks/useVoiceModelsInstall";
 import { dependenciesStatusAtom } from "~/common/state/atoms/dependenciesStatus";
 
 const { mockInstallDependency, mockGetDependenciesStatus } = vi.hoisted(() => ({
