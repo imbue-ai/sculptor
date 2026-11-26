@@ -12,6 +12,7 @@ export type StaticKeybindingId =
   | "previous_tab"
   | "send_message"
   | "interrupt_agent"
+  | "toggle_dictation"
   | "toggle_theme"
   | "toggle_left_panel"
   | "toggle_bottom_panel"
