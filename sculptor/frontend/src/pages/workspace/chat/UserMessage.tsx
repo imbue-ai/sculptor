@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChatMessage, FileBlock } from "~/api";
 import { ElementIds } from "~/api";
+import { shownMessageText } from "~/common/utils/dictationNote.ts";
 import { FilePreviewList } from "~/pages/workspace/filePreview/FilePreviewList.tsx";
 import type { BlockUnion } from "~/pages/workspace/utils/blockGuards";
 import { isFileBlock, isTextBlock } from "~/pages/workspace/utils/blockGuards";
@@ -45,7 +46,7 @@ export const UserMessageContent = ({
   }, []);
 
   const handleCopy = useCallback((): void => {
-    const content = textBlocks.map((block) => stripHtml((block as { text: string }).text)).join("");
+    const content = textBlocks.map((block) => stripHtml(shownMessageText((block as { text: string }).text))).join("");
     navigator.clipboard.writeText(content);
     setIsCopied(true);
     clearTimeout(copyTimerRef.current);
@@ -64,7 +65,8 @@ export const UserMessageContent = ({
         return (
           <div key={index} data-testid={ElementIds.ALPHA_CHAT_TEXT}>
             <ChatMarkdownBlock
-              content={textBlock.text}
+              // A dictated message carries a note for the model; the person sees the words they sent.
+              content={shownMessageText(textBlock.text)}
               enableFileLinks={false}
               searchQuery={searchQuery}
               activeOccurrenceIndex={index === activeSearchBlockIndex ? activeSearchOccurrence : -1}
