@@ -20,6 +20,7 @@ import pytest
 from sculptor.foundation.subprocess_utils import FinishedProcess
 from sculptor.services.dependency_management_service import DependencyManagementService
 from sculptor.services.dependency_management_service import _is_voice_models_bundle_installed
+from sculptor.services.dependency_management_service import _voice_models_download_size_bytes
 from sculptor.services.voice_models import VOICE_MODELS_PIN
 from sculptor.services.voice_models import VOICE_MODELS_TOOL_NAME
 from sculptor.services.voice_models import VoiceModelFile
@@ -348,3 +349,84 @@ def test_resolve_voice_model_path_rejects_unpinned_paths_and_missing_installs(
     on_disk.parent.mkdir(parents=True)
     on_disk.write_bytes(b"model-bytes")
     assert service.resolve_voice_model_path(serve_path) == on_disk
+
+
+def _place_file(version_dir: Path, serve_path: str, content: bytes) -> Path:
+    path = version_dir / serve_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+@patch("sculptor.services.dependency_management_service.get_internal_folder")
+def test_bundle_install_reuses_verified_files_from_an_older_version_instead_of_downloading(
+    mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
+) -> None:
+    mock_folder.return_value = tmp_path
+    pin, content_by_url = _make_test_pin()
+    pin = pin.model_copy(update={"version": "2"})
+    old_version_dir = tmp_path / "dependencies" / "voice_models" / "version-1"
+    reused_file, tampered_file, _ = pin.files
+    _place_file(old_version_dir, reused_file.serve_path, content_by_url[reused_file.url])
+    # Right size, wrong bytes: must not be trusted.
+    _place_file(old_version_dir, tampered_file.serve_path, b"x" * tampered_file.size_bytes)
+    downloaded_urls: list[str] = []
+    serve = _make_stream_factory(content_by_url)
+
+    def recording_stream(method: str, url: str, timeout: float = 300.0, follow_redirects: bool = False) -> MagicMock:
+        downloaded_urls.append(url)
+        return serve(method, url, timeout=timeout, follow_redirects=follow_redirects)
+
+    progress_events: list[tuple[int, int | None]] = []
+    service = DependencyManagementService(concurrency_group=test_root_concurrency_group)
+    with (
+        patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin),
+        patch("httpx.stream", side_effect=recording_stream),
+    ):
+        result = _run_bundle_download(service, progress_events)
+
+    assert result.success is True
+    assert reused_file.url not in downloaded_urls
+    assert tampered_file.url in downloaded_urls
+    new_version_dir = tmp_path / "dependencies" / "voice_models" / "version-2"
+    for file in pin.files:
+        assert (new_version_dir / file.serve_path).read_bytes() == content_by_url[file.url]
+    assert progress_events[-1] == (pin.total_size_bytes, pin.total_size_bytes)
+    # The older version is pruned once the new one is active.
+    assert not old_version_dir.exists()
+
+
+@patch("sculptor.services.dependency_management_service.get_internal_folder")
+def test_download_size_counts_only_the_files_an_older_version_cannot_supply(
+    mock_folder: MagicMock, tmp_path: Path
+) -> None:
+    mock_folder.return_value = tmp_path
+    pin, content_by_url = _make_test_pin()
+    pin = pin.model_copy(update={"version": "2"})
+    with patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin):
+        assert _voice_models_download_size_bytes() == pin.total_size_bytes
+
+        first = pin.files[0]
+        _place_file(
+            tmp_path / "dependencies" / "voice_models" / "version-1", first.serve_path, content_by_url[first.url]
+        )
+        assert _voice_models_download_size_bytes() == pin.total_size_bytes - first.size_bytes
+
+
+@patch("sculptor.services.dependency_management_service.get_internal_folder")
+def test_voice_models_status_reports_the_download_size_until_installed(mock_folder: MagicMock, tmp_path: Path) -> None:
+    mock_folder.return_value = tmp_path
+    pin, content_by_url = _make_test_pin()
+    mock_cg = _make_mock_cg()
+    service = DependencyManagementService.model_construct(concurrency_group=mock_cg)
+    with patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin):
+        info = service._get_voice_models_installer().build_info()
+        assert info.installed is False
+        assert info.download_size_bytes == pin.total_size_bytes
+
+        version_dir = tmp_path / "dependencies" / "voice_models" / "version-1"
+        for file in pin.files:
+            _place_file(version_dir, file.serve_path, content_by_url[file.url])
+        info = service._get_voice_models_installer().build_info()
+        assert info.installed is True
+        assert info.download_size_bytes is None

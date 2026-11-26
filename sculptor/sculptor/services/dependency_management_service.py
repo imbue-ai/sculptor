@@ -49,6 +49,7 @@ from sculptor.services.managed_tools import get_managed_tools
 from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.voice_models import VOICE_MODELS_PIN
 from sculptor.services.voice_models import VOICE_MODELS_TOOL_NAME
+from sculptor.services.voice_models import VoiceModelFile
 from sculptor.services.voice_models import find_voice_model_file
 from sculptor.services.workspace_service.environment_manager.env_file_parser import parse_env_file
 from sculptor.services.workspace_service.environment_manager.environments.spawned_pty_process import TERMINAL_TYPE
@@ -304,6 +305,55 @@ def _is_voice_models_bundle_installed() -> bool:
     return all((version_dir / file.serve_path).is_file() for file in VOICE_MODELS_PIN.files)
 
 
+def _find_reusable_voice_model_file(file: VoiceModelFile) -> Path | None:
+    """A copy of ``file`` an older bundle version already holds, at the same serve path and size.
+
+    A bundle version changes when any one file does, so most of a new version's
+    files are usually already on disk in the old one. The size match only nominates
+    a candidate: the installer verifies its sha256 before reusing it.
+    """
+    bundle_dir = _get_voice_models_dir()
+    if not bundle_dir.is_dir():
+        return None
+    active_dir = _get_voice_models_version_dir()
+    for entry in sorted(bundle_dir.iterdir()):
+        if entry == active_dir or not entry.is_dir() or not _is_version_dir(entry.name):
+            continue
+        candidate = entry / file.serve_path
+        if candidate.is_file() and candidate.stat().st_size == file.size_bytes:
+            return candidate
+    return None
+
+
+def _voice_models_download_size_bytes() -> int:
+    """The bytes an install of the pinned bundle would download: every file an older version cannot supply."""
+    return sum(file.size_bytes for file in VOICE_MODELS_PIN.files if _find_reusable_voice_model_file(file) is None)
+
+
+def _sha256_of_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(functools.partial(f.read, _DOWNLOAD_CHUNK_SIZE_BYTES), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _stage_reusable_voice_model_file(file: VoiceModelFile, destination: Path) -> bool:
+    """Put an older version's verified copy of ``file`` at ``destination``; False when there is none to reuse.
+
+    Hard-linked where the filesystem allows, so the copy costs no space once the
+    older version is pruned.
+    """
+    candidate = _find_reusable_voice_model_file(file)
+    if candidate is None or _sha256_of_file(candidate) != file.sha256:
+        return False
+    try:
+        os.link(candidate, destination)
+    except OSError:
+        shutil.copyfile(candidate, destination)
+    return True
+
+
 class VoiceModelsInstaller:
     """Owns the voice-models bundle install lifecycle: state, progress, thread.
 
@@ -363,6 +413,7 @@ class VoiceModelsInstaller:
             managed_version=VOICE_MODELS_PIN.version if installed else None,
             install_progress=progress,
             install_error=error,
+            download_size_bytes=None if installed else _voice_models_download_size_bytes(),
         )
 
     def install(self) -> InstallResult:
@@ -439,10 +490,12 @@ class VoiceModelsInstaller:
 
         The multi-file variant of the tool flow: every pinned file is downloaded
         into one staging dir (at its serve path) and verified against its pinned
-        sha256, then the whole tree is atomic-renamed into the versioned slot.
-        Progress is aggregated across files (cumulative bytes against the pinned
-        bundle total) so the UI gets a single 0-100%. These are data files, not
-        executables, so there is no ``--version`` gate.
+        sha256, then the whole tree is atomic-renamed into the versioned slot. A
+        file an older bundle version already holds, verified against the same
+        sha256, is reused rather than downloaded again. Progress is aggregated
+        across files (cumulative bytes against the pinned bundle total) so the UI
+        gets a single 0-100%. These are data files, not executables, so there is
+        no ``--version`` gate.
         """
         bundle_dir = _get_voice_models_dir()
         bundle_dir.mkdir(parents=True, exist_ok=True)
@@ -455,6 +508,10 @@ class VoiceModelsInstaller:
             for file in VOICE_MODELS_PIN.files:
                 destination = staging_dir / file.serve_path
                 destination.parent.mkdir(parents=True, exist_ok=True)
+                if _stage_reusable_voice_model_file(file, destination):
+                    bytes_downloaded_before_current_file += file.size_bytes
+                    progress_callback(bytes_downloaded_before_current_file, total_bytes)
+                    continue
                 on_chunk = functools.partial(
                     _report_bundle_file_progress, progress_callback, bytes_downloaded_before_current_file, total_bytes
                 )

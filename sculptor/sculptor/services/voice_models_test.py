@@ -57,9 +57,27 @@ def test_bundle_contains_the_expected_serve_paths() -> None:
         "onnx-community/moonshine-base-ONNX/resolve/main/onnx/decoder_model_merged.onnx",
         "onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model_quantized.onnx",
         "onnx-community/moonshine-base-ONNX/resolve/main/onnx/decoder_model_merged_quantized.onnx",
+        "onnx-community/moonshine-tiny-ONNX/resolve/main/config.json",
+        "onnx-community/moonshine-tiny-ONNX/resolve/main/generation_config.json",
+        "onnx-community/moonshine-tiny-ONNX/resolve/main/tokenizer.json",
+        "onnx-community/moonshine-tiny-ONNX/resolve/main/tokenizer_config.json",
+        "onnx-community/moonshine-tiny-ONNX/resolve/main/preprocessor_config.json",
+        "onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/encoder_model_quantized.onnx",
+        "onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/decoder_model_merged_quantized.onnx",
         "vad/silero_vad_v5.onnx",
     }
     assert {file.serve_path for file in VOICE_MODELS_PIN.files} == expected
+
+
+def test_each_moonshine_repo_downloads_from_its_own_repository() -> None:
+    """A serve path names the Hugging Face repo its file is downloaded from."""
+    for file in VOICE_MODELS_PIN.files:
+        if not file.serve_path.startswith("onnx-community/"):
+            continue
+        repo = "/".join(file.serve_path.split("/")[:2])
+        relative_path = file.serve_path.split("/resolve/main/", 1)[1]
+        assert file.url.startswith(f"https://huggingface.co/{repo}/resolve/"), file.url
+        assert file.url.endswith(f"/{relative_path}"), file.url
 
 
 def test_find_voice_model_file_returns_pinned_entry_for_exact_serve_path() -> None:
