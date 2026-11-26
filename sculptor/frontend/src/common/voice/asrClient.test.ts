@@ -107,6 +107,8 @@ describe("createAsrClient", () => {
     worker.emit({ type: "init-error", message: "no model" });
 
     await expect(client.ready).rejects.toThrow("no model");
+    // The module is imported afresh per test, so the error is told by its name rather than its class.
+    await expect(client.ready).rejects.toMatchObject({ name: "SpeechEngineLoadError" });
     expect(client.isDead).toBe(true);
     expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
@@ -130,6 +132,7 @@ describe("createAsrClient", () => {
     worker.onerror?.({ message: "boom" });
 
     await expect(pending).rejects.toThrow("boom");
+    await expect(pending).rejects.toMatchObject({ name: "SpeechEngineLostError" });
     expect(client.isDead).toBe(true);
     expect(worker.terminate).toHaveBeenCalledTimes(1);
     await expect(client.transcribe(new Float32Array(4))).rejects.toThrow("not running");

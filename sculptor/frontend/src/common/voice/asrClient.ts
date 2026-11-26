@@ -6,6 +6,7 @@
 
 import type { AsrWorkerInit, AsrWorkerResponse } from "./asrWorker.ts";
 import type { Device } from "./engines.ts";
+import { SpeechEngineLoadError, SpeechEngineLostError } from "./speechModelErrors.ts";
 
 export type AsrClientConfig = Omit<AsrWorkerInit, "type">;
 
@@ -46,7 +47,7 @@ export const createAsrClient = (inputs: {
     isDead: false,
     transcribe(audio: Float32Array): Promise<string> {
       if (client.isDead) {
-        return Promise.reject(new Error("ASR worker is not running"));
+        return Promise.reject(new SpeechEngineLostError("ASR worker is not running"));
       }
       nextId += 1;
       const id = nextId;
@@ -57,7 +58,7 @@ export const createAsrClient = (inputs: {
       return request;
     },
     dispose(): void {
-      die(new Error("ASR worker disposed"));
+      die(new SpeechEngineLostError("ASR worker disposed"));
     },
   };
 
@@ -74,7 +75,7 @@ export const createAsrClient = (inputs: {
   };
 
   worker.onerror = (event): void => {
-    die(new Error(event.message || "ASR worker crashed"));
+    die(new SpeechEngineLostError(event.message || "ASR worker crashed"));
   };
 
   worker.onmessage = (event: MessageEvent<AsrWorkerResponse>): void => {
@@ -87,7 +88,7 @@ export const createAsrClient = (inputs: {
         resolveReady(response.device);
         break;
       case "init-error":
-        die(new Error(response.message));
+        die(new SpeechEngineLoadError(response.message));
         break;
       case "result":
         pending.get(response.id)?.resolve(response.text);
