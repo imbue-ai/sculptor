@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DICTATION_NOTE, withDictationNote, withoutDictationNotes } from "./dictationNote.ts";
+import { DICTATION_NOTE, shownMessageText, withDictationNote, withoutDictationNotes } from "./dictationNote.ts";
 
 describe("DICTATION_NOTE", () => {
   it("is wrapped in the tag pair every reader recognises it by, on lines of their own", () => {
@@ -74,5 +74,16 @@ describe("withoutDictationNotes", () => {
 
   it("leaves nothing of a note that stands alone", () => {
     expect(withoutDictationNotes(DICTATION_NOTE)).toEqual({ text: "", hasNote: true });
+  });
+});
+
+describe("shownMessageText", () => {
+  it("shows a person the words they sent, without the note or the blank line it left", () => {
+    expect(shownMessageText(withDictationNote("ship it"))).toBe("ship it");
+    expect(shownMessageText(withDictationNote("ends in a line break\n"))).toBe("ends in a line break");
+  });
+
+  it("leaves a message without a note exactly as it was sent", () => {
+    expect(shownMessageText("typed, with a trailing line break\n")).toBe("typed, with a trailing line break\n");
   });
 });

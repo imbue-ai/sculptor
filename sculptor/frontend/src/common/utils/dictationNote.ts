@@ -49,3 +49,11 @@ export const withoutDictationNotes = (text: string): { text: string; hasNote: bo
   const stripped = text.replace(DICTATION_NOTE_RE, "");
   return { text: stripped, hasNote: stripped !== text };
 };
+
+/** A person's own words in a message they sent, as a view shows them back: without the dictation notes, and
+ *  without the trailing line breaks a note's removal leaves (a send trims the whole message, so the words ahead
+ *  of a note may end in one). */
+export const shownMessageText = (text: string): string => {
+  const { text: stripped, hasNote } = withoutDictationNotes(text);
+  return hasNote ? stripped.trimEnd() : stripped;
+};

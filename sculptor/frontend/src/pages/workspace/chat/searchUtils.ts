@@ -1,4 +1,6 @@
 import type { ChatMessage } from "~/api";
+import { ChatMessageRole } from "~/api";
+import { shownMessageText } from "~/common/utils/dictationNote.ts";
 import { isTextBlock, isToolResultBlock, isToolUseBlock } from "~/pages/workspace/utils/blockGuards";
 
 export type SearchableBlock = {
@@ -65,7 +67,9 @@ export const extractSearchableText = (message: ChatMessage): Array<SearchableBlo
     }
 
     if (isTextBlock(block)) {
-      const segments = splitMarkdownSegments(block.text);
+      // A user message is searched as its bubble shows it: without the dictation note the model was given.
+      const text = message.role === ChatMessageRole.USER ? shownMessageText(block.text) : block.text;
+      const segments = splitMarkdownSegments(text);
       for (const segment of segments) {
         blocks.push({ blockIndex, text: segment.text, type: segment.type });
       }
