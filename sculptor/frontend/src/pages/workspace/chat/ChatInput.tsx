@@ -7,6 +7,7 @@ import type { ReactElement } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CAPABILITY_UNSUPPORTED_COPY } from "~/common/hooks/useCapabilityGate.ts";
+import { useDictation } from "~/common/hooks/useDictation.ts";
 import { useIsMobile } from "~/common/hooks/useLayoutMode.ts";
 import { useKeybinding, useKeybindingDisplayText } from "~/common/keybindings/useKeybinding.ts";
 import { type ToastContent, ToastType } from "~/common/state/atoms/toasts.ts";
@@ -24,13 +25,13 @@ import {
 } from "~/common/utils/modelConstants.ts";
 import { optional } from "~/common/utils/optional.ts";
 import { type ParsedPseudoSkillCommand, parsePseudoSkillCommand } from "~/common/utils/pseudoSkills.ts";
-import { createVoiceDraftComposer } from "~/common/voice/draftComposer.ts";
+import { DictationButton } from "~/components/dictation/DictationButton.tsx";
+import { DictationNotice } from "~/components/dictation/DictationNotice.tsx";
 import { EFFORT_DISPLAY_NAMES, EFFORT_OPTIONS } from "~/components/effortConstants.ts";
 import { EffortSelector } from "~/components/EffortSelector.tsx";
 import { FastModeToggle } from "~/components/FastModeToggle.tsx";
 import { KeyboardHint } from "~/components/KeyboardHint.tsx";
 import { ModelSelector } from "~/components/ModelSelector.tsx";
-import { VoiceEntryButton } from "~/components/VoiceEntryButton.tsx";
 import { CapabilityGate } from "~/pages/workspace/chat/CapabilityGate.tsx";
 import { SendButton } from "~/pages/workspace/chat/SendButton.tsx";
 import { FilePreviewList } from "~/pages/workspace/filePreview/FilePreviewList.tsx";
@@ -61,7 +62,7 @@ import {
   modelAtomFamily,
 } from "../../../common/state/atoms/draftAgentSettings.ts";
 import { isCancellableAtomFamily } from "../../../common/state/atoms/interruptState.ts";
-import { promptDraftAtomFamily } from "../../../common/state/atoms/promptDrafts.ts";
+import { promptDraftAtomFamily, promptDraftDictatedAtomFamily } from "../../../common/state/atoms/promptDrafts.ts";
 import {
   defaultEffortLevelAtom,
   isAlwaysInterruptAndSendAtom,
@@ -96,6 +97,8 @@ import { stripHtml } from "../utils/stripHtml.ts";
 import styles from "./ChatInput.module.scss";
 import type { FileUploadHandle } from "./FileUpload.tsx";
 import { FileUpload } from "./FileUpload.tsx";
+import { createEditorDictationSpan } from "./utils/editorDictationSpan.ts";
+import { outgoingMessageText } from "./utils/outgoingMessage.ts";
 
 // Allow extra time for the context-reset round trip, which discards the session.
 const CLEAR_CONTEXT_TIMEOUT_MS = 30_000;
@@ -267,6 +270,8 @@ export const ChatInput = ({
   // so a render happens on those flips, not on every keystroke. Reads of the live
   // draft (send, append) go through `getDraft()`.
   const draftAtom = useMemo(() => promptDraftAtomFamily(agentId ?? ""), [agentId]);
+  // Whether the draft may hold dictated words; a message sent from it carries the dictation note.
+  const dictatedAtom = useMemo(() => promptDraftDictatedAtomFamily(agentId ?? ""), [agentId]);
   const writeDraftAtom = useSetAtom(draftAtom);
   const draftStore = useStore();
   // Reads the LIVE editor content (the draft atom is debounced on mobile, so it can
@@ -378,57 +383,43 @@ export const ChatInput = ({
   const clearEditor = useCallback((): void => {
     editorRef.current?.commands.clearContent();
     setPromptDraft(null);
+    draftStore.set(dictatedAtom, false);
     setAttachedFiles([]);
-  }, [editorRef, setPromptDraft, setAttachedFiles]);
+  }, [editorRef, setPromptDraft, draftStore, dictatedAtom, setAttachedFiles]);
 
-  const voiceComposerRef = useRef(createVoiceDraftComposer());
-
-  const renderVoiceDraft = useCallback(
-    (draft: string): void => {
-      const editor = editorRef.current;
-      if (!editor) return;
-      if (draft) {
-        editor.commands.setContent(draft, { contentType: "markdown" });
-      } else {
-        editor.commands.clearContent();
-      }
-    },
-    [editorRef],
+  // Dictation writes at the editor's caret and saves only its final words to the draft, which it marks as
+  // holding dictated words; the composer is the surface its shortcut and Escape belong to.
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const createDictationWriter = useCallback(
+    () =>
+      createEditorDictationSpan({
+        getEditor: () => editorRef.current,
+        saveDraft: (markdown) => setPromptDraft(markdown === "" ? null : markdown),
+        onFinalWordsLanded: () => draftStore.set(dictatedAtom, true),
+      }),
+    [editorRef, setPromptDraft, draftStore, dictatedAtom],
   );
+  const focusEditor = useCallback((): void => {
+    editorRef.current?.commands.focus();
+  }, [editorRef]);
+  const dictation = useDictation({
+    createWriter: createDictationWriter,
+    surfaceRef: composerRef,
+    isDisabled: isSending,
+    focusTextbox: focusEditor,
+    resetKey: agentId ?? "",
+  });
+  const { deferSend, handleTextEntered, isDictating } = dictation;
 
-  // Voice segments append with the spacing typing would produce, and
-  // deliberately without the focus steal appendTextRef does — dictation fills
-  // the composer while the user may be working elsewhere.
-  const handleAppendVoiceTranscript = useCallback(
-    (text: string): void => {
-      const nextDraft = voiceComposerRef.current.commitText(getDraft() ?? "", text);
-      renderVoiceDraft(nextDraft);
-      setPromptDraft(nextDraft);
+  const handleEditorChange = useCallback(
+    (value: string): void => {
+      setPromptDraft(value);
+      // An emptied box holds no dictated words, whatever emptied it.
+      if (value.trim() === "") draftStore.set(dictatedAtom, false);
+      // Text entered while the speech model's load is shown is the user going back to typing.
+      handleTextEntered();
     },
-    [getDraft, setPromptDraft, renderVoiceDraft],
-  );
-
-  // Previews render into the editor but are never persisted to the draft atom.
-  const handleVoicePreviewChange = useCallback(
-    (preview: string): void => {
-      renderVoiceDraft(voiceComposerRef.current.previewText(getDraft() ?? "", preview));
-    },
-    [getDraft, renderVoiceDraft],
-  );
-
-  const handleVoicePreviewDiscard = useCallback((): void => {
-    const restored = voiceComposerRef.current.discard();
-    if (restored !== null) {
-      renderVoiceDraft(restored);
-    }
-  }, [renderVoiceDraft]);
-
-  // While voice owns the entry box, only transcription may write to it.
-  const handleVoiceCaptureLockChange = useCallback(
-    (locked: boolean): void => {
-      editorRef.current?.setEditable(!locked);
-    },
-    [editorRef],
+    [setPromptDraft, draftStore, dictatedAtom, handleTextEntered],
   );
 
   const openBtwPopup = useSetAtom(openBtwPopupAtom);
@@ -549,7 +540,7 @@ export const ChatInput = ({
       await sendWorkspaceAgentMessages({
         path: { workspace_id: workspaceID, agent_id: agentId },
         body: {
-          message: draft?.replace(/\u200B/g, "\u00A0").replace(/(\n\n\u00A0)+$/, ""),
+          message: outgoingMessageText({ draft, isDictated: draftStore.get(dictatedAtom) }),
           model: localModel,
           files: attachedFiles,
           // The plan-mode toggle is gated (disabled-with-tooltip) for harnesses
@@ -607,7 +598,13 @@ export const ChatInput = ({
     executePseudoSkill,
     setLastSendError,
     editorRef,
+    draftStore,
+    dictatedAtom,
   ]);
+
+  // A send that waits for the dictation's last words runs the composer's latest send once they are in.
+  const handleSendRef = useRef<() => Promise<void>>(async () => undefined);
+  const handleInterruptAndSendRef = useRef<() => Promise<void>>(async () => undefined);
 
   const handleSend = useCallback(async (): Promise<void> => {
     // A send is already in flight; ignore the trigger entirely so we neither
@@ -620,6 +617,8 @@ export const ChatInput = ({
     if (isMissingUsableModel) return;
     const isBtwDraft = draftIsBypassCommand(getDraft());
     if (isDisabled && !isBtwDraft) return;
+    // One action sends what was said: the dictation's words are finished first, and the send follows.
+    if (deferSend(() => void handleSendRef.current())) return;
     await sendMessage();
 
     // Interrupt is a separate call because it's an ephemeral control signal
@@ -640,17 +639,24 @@ export const ChatInput = ({
     agentId,
     workspaceID,
     isMissingUsableModel,
+    deferSend,
   ]);
 
   const handleInterruptAndSend = useCallback(async (): Promise<void> => {
     if (isSendingRef.current) return;
     if (isMissingUsableModel) return;
+    if (deferSend(() => void handleInterruptAndSendRef.current())) return;
     if (!getDraft()?.trim() || !agentId) return;
     await sendMessage();
     if (isAgentBusy) {
       await interruptWorkspaceAgent({ path: { workspace_id: workspaceID, agent_id: agentId } });
     }
-  }, [getDraft, agentId, sendMessage, isAgentBusy, workspaceID, isMissingUsableModel]);
+  }, [getDraft, agentId, sendMessage, isAgentBusy, workspaceID, isMissingUsableModel, deferSend]);
+
+  useEffect(() => {
+    handleSendRef.current = handleSend;
+    handleInterruptAndSendRef.current = handleInterruptAndSend;
+  }, [handleSend, handleInterruptAndSend]);
 
   // Out-of-band model switch for a harness with a backend model list (pi). The
   // value stays server-driven (selectedModelId), so on success the persisted
@@ -730,6 +736,22 @@ export const ChatInput = ({
     onInterruptAndSend: handleInterruptAndSend,
     sendMessageBinding,
   });
+
+  // The editor is read-only while dictating, which leaves it without the focus, so the send keys are heard from
+  // the page (or anywhere in the composer) until the dictation is over.
+  useEffect(() => {
+    if (!isDictating) return;
+    const listener = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
+      const target = event.target;
+      const isFromPage = target === document || target === document.documentElement || target === document.body;
+      const isFromComposer = target instanceof Node && composerRef.current?.contains(target) === true;
+      if (!isFromPage && !isFromComposer) return;
+      if (handleKeyPress(event)) event.preventDefault();
+    };
+    document.addEventListener("keydown", listener);
+    return (): void => document.removeEventListener("keydown", listener);
+  }, [isDictating, handleKeyPress]);
 
   const handleDragEnter = useCallback(
     (event: React.DragEvent): void => {
@@ -869,7 +891,8 @@ export const ChatInput = ({
 
   return (
     <>
-      <div className={styles.container} id={CHAT_INPUT_ELEMENT_ID}>
+      <div className={styles.container} id={CHAT_INPUT_ELEMENT_ID} ref={composerRef}>
+        {dictation.notice !== undefined && <DictationNotice {...dictation.notice} />}
         <div
           className={mergeClasses(styles.unifiedContainer, optional(isDragging, styles.dragging))}
           onDragEnter={handleDragEnter}
@@ -890,7 +913,10 @@ export const ChatInput = ({
             // Read-only while a send is in flight: prevents edits from being
             // wiped by the on-success clear, and visually signals "sending".
             disabled={isSending}
-            onChange={setPromptDraft}
+            // Read-only, with its usual look, while dictation owns the box: from
+            // the press until its last words land.
+            readOnly={isDictating}
+            onChange={handleEditorChange}
             // Coalesce the draft serialization on mobile so per-keystroke markdown
             // serialization doesn't lag typing / IME; flushed on blur + unmount.
             changeDebounceMs={isMobile ? 150 : 0}
@@ -1092,14 +1118,9 @@ export const ChatInput = ({
                       sourcesBackendModels={hasBackendModelSource}
                     />
                   </Flex>
-                  <VoiceEntryButton
-                    onAppendTranscript={handleAppendVoiceTranscript}
-                    onPreviewChange={handleVoicePreviewChange}
-                    onPreviewDiscard={handleVoicePreviewDiscard}
-                    onCaptureLockChange={handleVoiceCaptureLockChange}
-                  />
                 </>
               )}
+              {dictation.isOffered && <DictationButton {...dictation.button} />}
               {isMissingUsableModel ? (
                 <Tooltip content="Authenticate a provider before you can send messages">
                   <Button
@@ -1114,9 +1135,13 @@ export const ChatInput = ({
               ) : (
                 <SendButton
                   onClick={handleSend}
-                  disabled={isSending || (isDisabled && !draftFlags.isBypass) || !draftFlags.hasContent}
-                  loading={shouldShowSendSpinner}
-                  tooltip={`${sendHint} to send message`}
+                  // While dictating, the words heard so far are not in the saved draft yet: Send stays live and
+                  // waits for them.
+                  disabled={
+                    isSending || (isDisabled && !draftFlags.isBypass) || (!draftFlags.hasContent && !isDictating)
+                  }
+                  loading={shouldShowSendSpinner || dictation.isSendPending}
+                  tooltip={dictation.isSendPending ? "Finishing your words" : `${sendHint} to send message`}
                   ariaLabel="Send message"
                   testId={ElementIds.SEND_BUTTON}
                   lastSendError={lastSendError}
