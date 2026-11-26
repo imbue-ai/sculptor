@@ -1,8 +1,11 @@
 import { Flex, IconButton, Spinner, Text, Tooltip } from "@radix-ui/themes";
+import { useSetAtom } from "jotai";
 import { ArrowUpIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { type ReactElement, useCallback, useState } from "react";
 
+import { promptDraftDictatedAtomFamily } from "~/common/state/atoms/promptDrafts.ts";
 import { type ToastContent, ToastType } from "~/common/state/atoms/toasts.ts";
+import { shownMessageText, withoutDictationNotes } from "~/common/utils/dictationNote.ts";
 
 import type { ChatMessage, FileBlock, TextBlock } from "../../../api";
 import { deleteWorkspaceAgentMessage, ElementIds } from "../../../api";
@@ -42,6 +45,7 @@ export const QueuedMessageBar = ({ message, onEditConflict }: QueuedMessageBarPr
     setToast: setInterruptToast,
   } = useInterruptAgent(workspaceID, agentId);
   const [promptDraft, setPromptDraft] = usePromptDraft(agentId);
+  const setIsDraftDictated = useSetAtom(promptDraftDictatedAtomFamily(agentId));
   const [, setAttachedFiles] = useDraftAttachedFiles(agentId);
 
   // Stable callbacks so the memoized <Toast> instances below bail out instead
@@ -64,8 +68,9 @@ export const QueuedMessageBar = ({ message, onEditConflict }: QueuedMessageBarPr
   const textBlocks = message.content.filter((block: BlockUnion): block is TextBlock => isTextBlock(block));
   const fileBlocks = message.content.filter((block: BlockUnion): block is FileBlock => isFileBlock(block));
 
+  // The raw text, which a re-send keeps whole, dictation note included; and what the person sees of it.
   const rawTextContent = textBlocks.map((block) => block.text).join("");
-  const plainTextContent = stripHtml(rawTextContent);
+  const plainTextContent = stripHtml(shownMessageText(rawTextContent));
   const fileSources = fileBlocks.map((block) => block.source);
 
   const handleDelete = async (): Promise<void> => {
@@ -92,8 +97,10 @@ export const QueuedMessageBar = ({ message, onEditConflict }: QueuedMessageBarPr
       await handleDelete();
       onEditConflict({ rawTextContent, plainTextContent, fileSources });
     } else {
-      // Editor is empty — directly move content
-      setPromptDraft(rawTextContent);
+      // Editor is empty — directly move content. The dictation note is for the model, not the box: the draft
+      // counts as holding dictated words instead, so its next send carries one note.
+      setPromptDraft(shownMessageText(rawTextContent));
+      if (withoutDictationNotes(rawTextContent).hasNote) setIsDraftDictated(true);
       if (fileSources.length > 0) {
         setAttachedFiles(fileSources);
       }
