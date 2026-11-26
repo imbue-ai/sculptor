@@ -45,6 +45,11 @@ describe("the live span", () => {
     expect(fitWords({ words: "Nothing happened.", before: "and then", after: "" }).text).toBe("nothing happened.");
   });
 
+  it("starts a sentence of its own at the start of a line", () => {
+    expect(fitWords({ words: "Next step.", before: "First line\n", after: "" }).text).toBe("Next step.");
+    expect(fitWords({ words: "Next step.", before: "First line\n  ", after: "" }).text).toBe("Next step.");
+  });
+
   it("joins punctuation on the right without a space and keeps a question mark", () => {
     expect(fitWords({ words: "Is it done?", before: "", after: ", she asked." })).toEqual({
       leading: "",

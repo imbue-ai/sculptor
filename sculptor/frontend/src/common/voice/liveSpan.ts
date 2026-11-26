@@ -104,8 +104,11 @@ export const fitWords = (inputs: { words: string; before: string; after: string 
   const prev = before.trimEnd();
   const next = after.trimStart();
   const leading = before === "" || /\s$/.test(before) || OPENING.test(before) ? "" : " ";
+  // The start of a line starts a sentence, whatever ends the line above.
+  const isLineStart = /\n[^\S\n]*$/.test(before);
   if (
     prev !== "" &&
+    !isLineStart &&
     !SENTENCE_END.test(prev) &&
     !OPENING.test(prev) &&
     LOWERABLE_START.test(text) &&
