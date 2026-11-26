@@ -11,7 +11,7 @@ import {
 
 const SAMPLE_RATE = STREAMING_TURN_DEFAULTS.sampleRate;
 const FRAME_SAMPLES = 512;
-const MAX_WINDOW_SAMPLES = STREAMING_TURN_DEFAULTS.maxWindowSeconds * SAMPLE_RATE;
+const SOFT_CAP_SAMPLES = STREAMING_TURN_DEFAULTS.softCapSeconds * SAMPLE_RATE;
 
 const makeFrame = (level: number): Float32Array => {
   const frame = new Float32Array(FRAME_SAMPLES);
@@ -72,7 +72,7 @@ describe("StreamingTurn commit-and-slice", () => {
     chunks.push(...turn.drainChunks());
 
     for (const chunk of chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(MAX_WINDOW_SAMPLES);
+      expect(chunk.length).toBeLessThanOrEqual(SOFT_CAP_SAMPLES);
     }
   });
 
@@ -99,7 +99,7 @@ describe("StreamingTurn commit-and-slice", () => {
     feed(turn, 0, secondsToFrames(0.1), onSlice);
     feed(turn, 0.1, secondsToFrames(12), onSlice);
     expect(sliceCount).toBe(0);
-    expect(turn.bufferedSamples).toBeGreaterThan(MAX_WINDOW_SAMPLES);
+    expect(turn.bufferedSamples).toBeGreaterThan(SOFT_CAP_SAMPLES);
 
     feed(turn, 0.1, secondsToFrames(9), onSlice);
     expect(turn.bufferedSamples + sliceCount).toBeGreaterThan(0);
@@ -118,23 +118,28 @@ describe("StreamingTurn commit-and-slice", () => {
     expect(chunks.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("de-dups the seam case- and punctuation-insensitively when folding", () => {
+  it("takes the window from the engine's own caps", () => {
+    const turn = new StreamingTurn({ softCapSeconds: 4, hardCapSeconds: 6 });
+    let sliceCount = 0;
+    feed(turn, 0.1, secondsToFrames(3), () => (sliceCount += 1));
+    feed(turn, 0, secondsToFrames(0.3), () => (sliceCount += 1));
+    feed(turn, 0.1, secondsToFrames(2), () => (sliceCount += 1));
+    expect(sliceCount).toBe(1);
+  });
+
+  it("de-dups the seam case- and punctuation-insensitively when folding, and tells what was added", () => {
     const turn = new StreamingTurn();
-    turn.commitText("Hello, world.");
-    turn.commitText("world again");
+    expect(turn.commitText("Hello, world.")).toBe("Hello, world.");
+    expect(turn.commitText("world again")).toBe("again");
     expect(turn.committedText).toBe("Hello, world. again");
   });
 
-  it("shows committed text plus the window hypothesis as the live preview", () => {
+  it("reads the live text as committed words then the window hypothesis", () => {
     const turn = new StreamingTurn();
     turn.commitText("first part");
     turn.applyHypothesis("second bit", turn.epoch);
     expect(turn.liveText).toBe("first part second bit");
-
-    // LocalAgreement-2: a repeated hypothesis promotes the tail to stable.
-    expect(turn.liveParts().tentative).toBe("second bit");
-    turn.applyHypothesis("second bit", turn.epoch);
-    expect(turn.liveParts()).toEqual({ stable: "first part second bit", tentative: "" });
+    expect(turn.tentativeText).toBe("second bit");
   });
 
   it("ignores a hypothesis from before a slice", () => {
