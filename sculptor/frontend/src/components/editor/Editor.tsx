@@ -94,6 +94,9 @@ type EditorProps = {
   // panel); off by default so content-sized hosts are unaffected.
   fillHeight?: boolean;
   disabled?: boolean;
+  /** Takes no input, like `disabled`, but keeps the editor's usual look: for a host that writes into it
+   *  meanwhile (dictation). */
+  readOnly?: boolean;
   autoFocus?: boolean;
   footer?: ReactElement | undefined;
   onFilesChange?: (files: Array<string>) => void;
@@ -130,6 +133,7 @@ export const Editor = ({
   fillHeight = false,
   autoFocus = true,
   disabled = false,
+  readOnly = false,
   footer,
   onFilesChange,
   onError,
@@ -404,12 +408,13 @@ export const Editor = ({
     }
   }, [value, editor]);
 
-  // Set initial editable state and update when disabled changes
+  // Set initial editable state and update when disabled or readOnly changes
+  const isEditable = !disabled && !readOnly;
   useEffect(() => {
-    if (editor && editor.isEditable !== !disabled) {
-      editor.setEditable(!disabled);
+    if (editor && editor.isEditable !== isEditable) {
+      editor.setEditable(isEditable);
     }
-  }, [disabled, editor]);
+  }, [isEditable, editor]);
 
   return (
     <div className={mergeClasses(wrapperClassName ?? styles.editorWrapper, optional(disabled, styles.disabled))}>
