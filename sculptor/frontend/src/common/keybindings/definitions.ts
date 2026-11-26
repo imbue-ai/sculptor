@@ -16,6 +16,13 @@ export const KEYBINDING_DEFINITIONS: ReadonlyArray<KeybindingDefinition> = [
     defaultBinding: "Ctrl+C",
   },
   {
+    id: "toggle_dictation",
+    name: "Toggle dictation",
+    description: "Start or stop dictating into the chat input",
+    category: "chat",
+    defaultBinding: "Meta+Shift+K",
+  },
+  {
     id: "new_workspace",
     name: "New workspace",
     description: "Create a new workspace",

@@ -114,6 +114,11 @@ describe("KEYBINDING_DEFINITIONS", () => {
     expect(uniqueBindings.size).toBe(bindings.length);
   });
 
+  it("toggles dictation on Meta+Shift+K, in the chat category", () => {
+    const dictation = KEYBINDING_DEFINITIONS.find((d) => d.id === "toggle_dictation");
+    expect(dictation).toMatchObject({ category: "chat", defaultBinding: "Meta+Shift+K" });
+  });
+
   it("has no duplicate ids", () => {
     const ids = KEYBINDING_DEFINITIONS.map((d) => d.id);
     const uniqueIds = new Set(ids);
