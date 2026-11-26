@@ -13,6 +13,8 @@ export type AsrClient = {
   /** Resolves with the device the pipeline loaded on (the worker may fall back to WebAssembly); rejects on init
    *  failure. */
   ready: Promise<Device>;
+  /** Resolves, with why, once the worker is gone: crashed, failed to load, or disposed. Never rejects. */
+  dead: Promise<Error>;
   isDead: boolean;
   transcribe(audio: Float32Array): Promise<string>;
   dispose(): void;
@@ -31,11 +33,15 @@ export const createAsrClient = (inputs: {
   let nextId = 0;
   let resolveReady: (device: Device) => void = () => undefined;
   let rejectReady: (error: Error) => void = () => undefined;
+  let resolveDead: (error: Error) => void = () => undefined;
 
   const client: AsrClient = {
     ready: new Promise<Device>((resolve, reject) => {
       resolveReady = resolve;
       rejectReady = reject;
+    }),
+    dead: new Promise<Error>((resolve) => {
+      resolveDead = resolve;
     }),
     isDead: false,
     transcribe(audio: Float32Array): Promise<string> {
@@ -60,6 +66,7 @@ export const createAsrClient = (inputs: {
     client.isDead = true;
     worker.terminate();
     rejectReady(error);
+    resolveDead(error);
     for (const request of pending.values()) {
       request.reject(error);
     }

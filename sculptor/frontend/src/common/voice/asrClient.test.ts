@@ -111,6 +111,16 @@ describe("createAsrClient", () => {
     expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
 
+  it("says when it dies, with why", async () => {
+    const { client, worker } = makeClient();
+    worker.emit({ type: "ready", device: "wasm" });
+    await client.ready;
+
+    worker.onerror?.({ message: "GPU process crashed" });
+
+    await expect(client.dead).resolves.toHaveProperty("message", "GPU process crashed");
+  });
+
   it("dies on a worker crash: pending requests reject and later ones refuse", async () => {
     const { client, worker } = makeClient();
     worker.emit({ type: "ready", device: "wasm" });
