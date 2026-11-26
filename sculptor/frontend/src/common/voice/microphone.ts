@@ -84,9 +84,10 @@ export const describeMicrophoneError = (inputs: {
 
 type FeaturePolicyHolder = { featurePolicy?: { allowsFeature: (feature: string) => boolean } };
 
-/** What the page's permissions policy says about the microphone: undefined where the browser has no such API. */
-export const isMicrophoneAllowedByFrame = (document: FeaturePolicyHolder): boolean | undefined => {
-  const policy = document.featurePolicy;
+/** What the page's permissions policy says about the microphone: undefined where the browser has no such API.
+ *  Chromium has it on `document`; the DOM typings do not declare it. */
+export const isMicrophoneAllowedByFrame = (document: object): boolean | undefined => {
+  const policy = (document as FeaturePolicyHolder).featurePolicy;
   if (policy === undefined) return undefined;
   try {
     return policy.allowsFeature("microphone");
