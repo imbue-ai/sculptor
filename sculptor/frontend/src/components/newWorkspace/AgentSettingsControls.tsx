@@ -1,13 +1,12 @@
 import { Flex, IconButton, Tooltip } from "@radix-ui/themes";
 import { ListChecks } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { type EffortLevel, ElementIds, type LlmModel } from "~/api";
 import { getModelCapabilities } from "~/common/utils/modelCapabilities.ts";
 import { EffortSelector } from "~/components/EffortSelector.tsx";
 import { FastModeToggle } from "~/components/FastModeToggle.tsx";
 import { ModelSelector } from "~/components/ModelSelector.tsx";
-import { VoiceEntryButton } from "~/components/VoiceEntryButton.tsx";
 
 type AgentSettingsControlsProps = {
   model: LlmModel;
@@ -20,15 +19,8 @@ type AgentSettingsControlsProps = {
   fastModeSuppressedReason?: string | null;
   isPlanMode: boolean;
   onPlanModeToggle: () => void;
-  /** Receives each dictated voice segment so the creation prompt draft can append
-   *  it (with smart spacing) through its own state. */
-  onAppendTranscript: (text: string) => void;
-  /** Interim transcription (non-empty) of the utterance being spoken. */
-  onPreviewChange?: (preview: string) => void;
-  /** The utterance produced no final; discard the shown preview. */
-  onPreviewDiscard?: () => void;
-  /** Fires when voice takes/releases ownership of the prompt textarea. */
-  onCaptureLockChange?: (locked: boolean) => void;
+  /** The prompt's dictation mic, which the form drives; drawn at the end of the block, as in the composer. */
+  dictationButton?: ReactNode;
 };
 
 /**
@@ -58,10 +50,7 @@ export const AgentSettingsControls = ({
   fastModeSuppressedReason,
   isPlanMode,
   onPlanModeToggle,
-  onAppendTranscript,
-  onPreviewChange,
-  onPreviewDiscard,
-  onCaptureLockChange,
+  dictationButton,
 }: AgentSettingsControlsProps): ReactElement => {
   const { supportsFastMode: doesSupportFastMode } = getModelCapabilities(model);
   return (
@@ -86,12 +75,7 @@ export const AgentSettingsControls = ({
       <Flex pr="1">
         <ModelSelector model={model} onModelChange={onModelChange} />
       </Flex>
-      <VoiceEntryButton
-        onAppendTranscript={onAppendTranscript}
-        onPreviewChange={onPreviewChange}
-        onPreviewDiscard={onPreviewDiscard}
-        onCaptureLockChange={onCaptureLockChange}
-      />
+      {dictationButton}
     </Flex>
   );
 };
