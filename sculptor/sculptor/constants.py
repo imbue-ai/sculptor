@@ -124,7 +124,6 @@ class ElementIDs(StrEnum):
 
     CHAT_INPUT = "CHAT_INPUT"
     SEND_BUTTON = "SEND_BUTTON"
-    VOICE_ENTRY_TOGGLE = "VOICE_ENTRY_TOGGLE"
     # The composer's dictation mic, the label it eases into while the speech
     # model loads, and the notice it raises over the composer.
     DICTATION_BUTTON = "DICTATION_BUTTON"
