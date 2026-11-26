@@ -44,10 +44,16 @@ const defaultProps = {
   onFastModeToggle: (): void => {},
   isPlanMode: false,
   onPlanModeToggle: (): void => {},
-  onAppendTranscript: (): void => {},
 };
 
 describe("AgentSettingsControls", () => {
+  it("ends with the dictation mic it is handed", () => {
+    render(withStore(<AgentSettingsControls {...defaultProps} dictationButton={<span data-testid="mic">mic</span>} />));
+    const mic = screen.getByTestId("mic");
+    const modelSelector = screen.getByTestId(ElementIds.MODEL_SELECTOR);
+    expect(modelSelector.compareDocumentPosition(mic) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("renders the full Claude control cluster with an enabled model picker", () => {
     render(withStore(<AgentSettingsControls {...defaultProps} />));
     expect(screen.getByTestId(ElementIds.PLAN_MODE_TOGGLE)).toBeTruthy();
