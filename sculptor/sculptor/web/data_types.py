@@ -875,6 +875,10 @@ class DependencyInfo(SerializableModel):
     # a stale, out-of-range binary. Cleared when a new install starts or one
     # succeeds.
     install_error: str | None = None
+    # How many bytes a managed install would download, for artifacts whose size
+    # is known before the download starts (the voice-models bundle); None once
+    # installed, and for tools whose size is only learned from the download.
+    download_size_bytes: int | None = None
 
 
 class AuthResult(SerializableModel):
