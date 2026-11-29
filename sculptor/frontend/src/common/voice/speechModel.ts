@@ -1,8 +1,9 @@
 /**
  * The page's speech models: one managed load per engine, held in a TanStack query cache, so every composer of the
  * page asks for a model in one place and draws the load's state from one place. A load makes sure the backend
- * holds the voice-models bundle (downloading it if not), then starts the ASR worker on the engine's model; the
- * worker keeps it loaded for as long as the page lives, and every chat's dictation transcribes on it.
+ * holds the engine's files for the device the page runs it on (downloading only those if not), then starts the ASR
+ * worker on them; the worker keeps the model loaded for as long as the page lives, and every chat's dictation
+ * transcribes on it. A load that fails on WebGPU falls back to WebAssembly, whose files it downloads only then.
  *
  * A load is a query a surface observes without fetching (a query given `enabled: false`) and asks for with
  * `request`; its progress sits under a key of its own. Nothing here cancels a load: a surface that stops caring
@@ -15,8 +16,10 @@ import { QueryClient } from "@tanstack/react-query";
 import { type AsrClient, createAsrClient } from "./asrClient.ts";
 import type { Device, EngineSpec } from "./engines.ts";
 import { type EngineId, ENGINES, pickDevice } from "./engines.ts";
+import { SpeechModelDownloadError } from "./speechModelErrors.ts";
 import { appVoiceAssetBase, voiceModelFetchAuth } from "./voiceAssets.ts";
-import { ensureVoiceModelsBundle } from "./voiceModelsBundle.ts";
+import type { VoiceModelVariant } from "./voiceModelDownload.ts";
+import { ensureVoiceModel } from "./voiceModelDownload.ts";
 
 export type SpeechModelOptions = {
   readonly engineId: EngineId;
@@ -29,9 +32,12 @@ export type SpeechModel = {
   readonly device: Device;
 };
 
-/** How far a load has got: the backend's download of the bundle, then the worker's load of the weights. */
+/** How far a load has got: the backend's download of the engine's files for a device, then the worker's load of
+ *  the weights. */
 export type SpeechModelProgress = {
   readonly phase: "download" | "load";
+  /** The device whose files these are: the page's pick, or WebAssembly once a load on WebGPU has failed. */
+  readonly device: Device;
   readonly loadedBytes: number;
   readonly totalBytes: number;
 };
@@ -40,14 +46,20 @@ type ByteProgress = (loadedBytes: number, totalBytes: number) => void;
 
 export type SpeechModelsDeps = {
   queryClient: QueryClient;
-  /** Make sure the backend holds the voice-models bundle, downloading it if not. */
-  ensureBundle: (onProgress: ByteProgress) => Promise<void>;
+  /** Make sure the backend holds the engine's files for a device, downloading them if not. */
+  ensureVariant: (inputs: { variant: VoiceModelVariant; onProgress: ByteProgress }) => Promise<void>;
   /** Start a worker that loads `spec`'s model on `device`. */
   startEngine: (inputs: { spec: EngineSpec; device: Device; onProgress: ByteProgress }) => AsrClient;
   pickDevice: (inputs: { spec: EngineSpec; preferred: Device | undefined }) => Promise<Device>;
 };
 
 export type SpeechModels = {
+  /** The device the page runs the engine on, as TanStack query options: picked once for the page, so the files a
+   *  surface sizes a download by before the first load are the ones that load downloads. */
+  deviceQueryOptions: (options: SpeechModelOptions) => {
+    queryKey: ReadonlyArray<unknown>;
+    queryFn: QueryFunction<Device>;
+  };
   /** The engine's managed load as TanStack query options. Observe it with `enabled: false` and ask for it with
    *  `request`: `status: "success"` means the model is loaded, and `fetchStatus: "fetching"` that a load is
    *  running. */
@@ -69,7 +81,7 @@ export const createVoiceQueryClient = (): QueryClient =>
   new QueryClient({
     defaultOptions: {
       queries: {
-        // The bundle is the backend's, on this machine, so a load runs whatever the browser thinks of the network.
+        // The files are the backend's, on this machine, so a load runs whatever the browser thinks of the network.
         networkMode: "always",
         // A load runs when a surface asks for it and at no other time: a failure is told as it is, and neither the
         // window being looked at again nor the network coming back asks again.
@@ -84,6 +96,12 @@ export const createVoiceQueryClient = (): QueryClient =>
   });
 
 const deviceKey = (options: SpeechModelOptions): string => options.preferredDevice ?? "any";
+
+const deviceQueryKey = (options: SpeechModelOptions): ReadonlyArray<unknown> => [
+  "speech-model-device",
+  options.engineId,
+  deviceKey(options),
+];
 
 const loadQueryKey = (options: SpeechModelOptions): ReadonlyArray<unknown> => [
   "speech-model",
@@ -113,30 +131,56 @@ export const createSpeechModels = (deps: SpeechModelsDeps): SpeechModels => {
     });
   };
 
+  const deviceQueryOptions: SpeechModels["deviceQueryOptions"] = (options) => ({
+    queryKey: deviceQueryKey(options),
+    // A WebGPU adapter request takes no abort signal, so the context is left unread.
+    queryFn: (_context) => deps.pickDevice({ spec: ENGINES[options.engineId], preferred: options.preferredDevice }),
+  });
+
   const load = async (options: SpeechModelOptions): Promise<SpeechModel> => {
+    const spec = ENGINES[options.engineId];
     const setProgress = (progress: SpeechModelProgress | null): void => {
       queryClient.setQueryData<SpeechModelProgress | null>(progressQueryKey(options), progress);
     };
 
-    try {
-      await deps.ensureBundle((loadedBytes, totalBytes) => setProgress({ phase: "download", loadedBytes, totalBytes }));
-      const spec = ENGINES[options.engineId];
-      const device = await deps.pickDevice({ spec, preferred: options.preferredDevice });
+    /** Download the engine's files for `device`, then start a worker that loads them there. */
+    const loadOn = async (device: Device): Promise<AsrClient> => {
+      await deps.ensureVariant({
+        variant: { engineId: spec.id, device },
+        onProgress: (loadedBytes, totalBytes) => setProgress({ phase: "download", device, loadedBytes, totalBytes }),
+      });
       const client = deps.startEngine({
         spec,
         device,
-        onProgress: (loadedBytes, totalBytes) => setProgress({ phase: "load", loadedBytes, totalBytes }),
+        onProgress: (loadedBytes, totalBytes) => setProgress({ phase: "load", device, loadedBytes, totalBytes }),
       });
-      let loadedDevice: Device;
       try {
-        loadedDevice = await client.ready;
+        await client.ready;
       } catch (error) {
         client.dispose();
         throw error;
       }
-      clients.set(clientKey(options), client);
-      forgetWhenDead(options, client);
-      return { device: loadedDevice };
+      return client;
+    };
+
+    /** Load on `device`, or on WebAssembly when WebGPU fails: a GPU adapter can exist and still fail to load the
+     *  model, and WebAssembly always works. A failed download is not the device's doing, and WebAssembly's would
+     *  fail the same way. */
+    const loadOnOrFallBack = async (device: Device): Promise<{ client: AsrClient; device: Device }> => {
+      try {
+        return { client: await loadOn(device), device };
+      } catch (error) {
+        if (device !== "webgpu" || error instanceof SpeechModelDownloadError) throw error;
+        console.warn(`${spec.displayName} did not load on WebGPU; loading it on WebAssembly instead:`, error);
+        return { client: await loadOn("wasm"), device: "wasm" };
+      }
+    };
+
+    try {
+      const loaded = await loadOnOrFallBack(await queryClient.fetchQuery(deviceQueryOptions(options)));
+      clients.set(clientKey(options), loaded.client);
+      forgetWhenDead(options, loaded.client);
+      return { device: loaded.device };
     } finally {
       setProgress(null);
     }
@@ -170,7 +214,7 @@ export const createSpeechModels = (deps: SpeechModelsDeps): SpeechModels => {
     return next;
   };
 
-  return { loadQueryOptions, progressQueryKey, request, transcribe };
+  return { deviceQueryOptions, loadQueryOptions, progressQueryKey, request, transcribe };
 };
 
 let voiceQueryClient: QueryClient | undefined;
@@ -183,7 +227,7 @@ export const getVoiceQueryClient = (): QueryClient => {
 
 const defaultSpeechModelsDeps = (): SpeechModelsDeps => ({
   queryClient: getVoiceQueryClient(),
-  ensureBundle: (onProgress) => ensureVoiceModelsBundle({ onProgress }),
+  ensureVariant: ({ variant, onProgress }) => ensureVoiceModel({ variant, onProgress }),
   startEngine: ({ spec, device, onProgress }): AsrClient => {
     const auth = voiceModelFetchAuth();
     return createAsrClient({

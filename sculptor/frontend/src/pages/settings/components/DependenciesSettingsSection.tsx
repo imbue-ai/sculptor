@@ -18,6 +18,7 @@ import { type ReactElement, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { useVoiceModelsInstall } from "~/common/hooks/useVoiceModelsInstall.ts";
+import { formatByteSize } from "~/common/utils/formatByteSize.ts";
 
 import { type DependencyInfo, ElementIds, type UserConfigField } from "../../../api";
 import { getBackendCapabilities } from "../../../common/state/atoms/backendCapabilities";
@@ -313,11 +314,15 @@ export const DependenciesSettingsSection = ({ onSettingChange }: DependenciesSet
 
       <SettingRow
         title="Status"
-        description="On-device speech-to-text models for dictation (~350 MB), downloaded on demand and stored locally — never bundled with the app."
+        description="The on-device speech-to-text model for dictation, downloaded on demand and stored locally — never bundled with the app. Each device downloads only the model it runs."
       >
         <Flex align="center" gap="2" data-testid={ElementIds.SETTINGS_VOICE_MODELS_STATUS}>
-          {dependenciesStatus === null ? (
+          {dependenciesStatus === null || (voiceModels.isOffered && voiceModels.status === undefined) ? (
             <Spinner size="1" />
+          ) : !voiceModels.isOffered ? (
+            <Text size="2" color="gray">
+              Dictation is not available in this browser
+            </Text>
           ) : voiceModels.isInstalling ? (
             <Flex direction="column" gap="2" minWidth="200px">
               <Flex align="center" gap="2">
@@ -343,20 +348,22 @@ export const DependenciesSettingsSection = ({ onSettingChange }: DependenciesSet
             <>
               <CheckCircledIcon color="var(--green-9)" />
               <Text size="2" color="green">
-                v{voiceModels.info?.version} — Installed
+                Installed
               </Text>
             </>
           ) : (
             <Flex direction="column" gap="2" align="start">
               <Text size="2" color="gray">
-                Not downloaded — models download the first time you dictate
+                {voiceModels.downloadSizeBytes
+                  ? `Not downloaded — ${formatByteSize(voiceModels.downloadSizeBytes)}, downloaded the first time you dictate`
+                  : "Already on this machine — set up the first time you dictate"}
               </Text>
               <Button
                 variant="soft"
                 onClick={voiceModels.handleInstall}
                 data-testid={ElementIds.SETTINGS_VOICE_MODELS_INSTALL_BUTTON}
               >
-                Download voice models
+                Download voice model
               </Button>
             </Flex>
           )}

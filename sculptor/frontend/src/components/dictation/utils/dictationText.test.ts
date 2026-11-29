@@ -30,7 +30,7 @@ describe("dictationTooltip", () => {
     expect(
       dictationTooltip({
         state: "loading",
-        progress: { phase: "download", loadedBytes: 30_000_000, totalBytes: 67_000_000 },
+        progress: { phase: "download", device: "webgpu", loadedBytes: 30_000_000, totalBytes: 67_000_000 },
         shortcut: SHORTCUT,
         download: { totalBytes: 67_000_000 },
       }),
@@ -38,7 +38,7 @@ describe("dictationTooltip", () => {
     expect(
       dictationTooltip({
         state: "loading",
-        progress: { phase: "load", loadedBytes: 1, totalBytes: 4 },
+        progress: { phase: "load", device: "webgpu", loadedBytes: 1, totalBytes: 4 },
         shortcut: SHORTCUT,
         download: undefined,
       }),
@@ -78,7 +78,10 @@ describe("dictationTooltip", () => {
 describe("the loading label's tooltip", () => {
   it("says the dictation starts when the load is done, and that a click goes back to typing", () => {
     expect(
-      loadingLabelTooltip({ progress: { phase: "download", loadedBytes: 1, totalBytes: 4 }, download: undefined }),
+      loadingLabelTooltip({
+        progress: { phase: "download", device: "webgpu", loadedBytes: 1, totalBytes: 4 },
+        download: undefined,
+      }),
     ).toBe("Downloading speech model, 25% of 4 B. Dictation starts when it is done; click to keep typing instead.");
   });
 });
@@ -101,9 +104,9 @@ describe("dictationAriaLabel", () => {
 
 describe("dictationProgressPercent", () => {
   it("rounds down to whole percents, capped at 100, and reads an unsized download as none", () => {
-    expect(dictationProgressPercent({ phase: "download", loadedBytes: 1, totalBytes: 3 })).toBe(33);
-    expect(dictationProgressPercent({ phase: "download", loadedBytes: 5, totalBytes: 4 })).toBe(100);
-    expect(dictationProgressPercent({ phase: "download", loadedBytes: 5, totalBytes: 0 })).toBe(0);
+    expect(dictationProgressPercent({ phase: "download", device: "webgpu", loadedBytes: 1, totalBytes: 3 })).toBe(33);
+    expect(dictationProgressPercent({ phase: "download", device: "webgpu", loadedBytes: 5, totalBytes: 4 })).toBe(100);
+    expect(dictationProgressPercent({ phase: "download", device: "webgpu", loadedBytes: 5, totalBytes: 0 })).toBe(0);
     expect(dictationProgressPercent(undefined)).toBe(0);
   });
 });

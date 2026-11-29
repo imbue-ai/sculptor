@@ -5,7 +5,8 @@ import type { AsrClient } from "./asrClient.ts";
 import type { Device, EngineSpec } from "./engines.ts";
 import type { SpeechModel, SpeechModelOptions, SpeechModelProgress, SpeechModels } from "./speechModel.ts";
 import { createSpeechModels, createVoiceQueryClient } from "./speechModel.ts";
-import { SpeechModelDownloadError } from "./speechModelErrors.ts";
+import { SpeechEngineLoadError, SpeechModelDownloadError } from "./speechModelErrors.ts";
+import type { VoiceModelVariant } from "./voiceModelDownload.ts";
 
 const BASE: SpeechModelOptions = { engineId: "moonshine-base", preferredDevice: undefined };
 const TINY: SpeechModelOptions = { engineId: "moonshine-tiny", preferredDevice: "wasm" };
@@ -15,7 +16,7 @@ type FakeEngine = {
   spec: EngineSpec;
   device: Device;
   reportProgress: (loadedBytes: number, totalBytes: number) => void;
-  finishLoad: (device: Device) => void;
+  finishLoad: () => void;
   failLoad: (error: Error) => void;
   die: (error: Error) => void;
   transcriptions: Array<{ audio: Float32Array; resolve: (text: string) => void }>;
@@ -26,12 +27,12 @@ const fakeEngine = (inputs: {
   device: Device;
   onProgress: (loadedBytes: number, totalBytes: number) => void;
 }): FakeEngine => {
-  let resolveReady: (device: Device) => void = () => undefined;
+  let resolveReady: () => void = () => undefined;
   let rejectReady: (error: Error) => void = () => undefined;
   let resolveDead: (error: Error) => void = () => undefined;
   const transcriptions: FakeEngine["transcriptions"] = [];
   const client: AsrClient = {
-    ready: new Promise<Device>((resolve, reject) => {
+    ready: new Promise<void>((resolve, reject) => {
       resolveReady = resolve;
       rejectReady = reject;
     }),
@@ -71,34 +72,40 @@ const settled = async (): Promise<void> => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
 
-/** A page's speech models over fakes the test drives: a bundle download it settles by hand, and engines it
- *  answers as the worker. */
+/** A page's speech models over fakes the test drives: downloads of an engine's files for a device it settles by
+ *  hand, and engines it answers as the worker. The page has a WebGPU adapter. */
 const harness = (): {
   models: SpeechModels;
   engines: Array<FakeEngine>;
   downloads: Array<{
+    variant: VoiceModelVariant;
     reportProgress: (loadedBytes: number, totalBytes: number) => void;
     finish: () => void;
     fail: (error: Error) => void;
   }>;
+  pickDevice: ReturnType<typeof vi.fn>;
   observe: (options: SpeechModelOptions) => QueryObserver<SpeechModel, Error>;
   progressOf: (options: SpeechModelOptions) => SpeechModelProgress | null | undefined;
+  deviceOf: (options: SpeechModelOptions) => Promise<Device>;
 } => {
   const queryClient = createVoiceQueryClient();
   const engines: Array<FakeEngine> = [];
   const downloads: ReturnType<typeof harness>["downloads"] = [];
+  const pickDevice = vi.fn(
+    async (inputs: { preferred: Device | undefined }): Promise<Device> => inputs.preferred ?? "webgpu",
+  );
   const models = createSpeechModels({
     queryClient,
-    ensureBundle: (onProgress) =>
+    ensureVariant: ({ variant, onProgress }) =>
       new Promise<void>((resolve, reject) => {
-        downloads.push({ reportProgress: onProgress, finish: resolve, fail: reject });
+        downloads.push({ variant, reportProgress: onProgress, finish: resolve, fail: reject });
       }),
     startEngine: (inputs) => {
       const engine = fakeEngine(inputs);
       engines.push(engine);
       return engine.client;
     },
-    pickDevice: async (inputs) => inputs.preferred ?? "webgpu",
+    pickDevice,
   });
   const observe = (options: SpeechModelOptions): QueryObserver<SpeechModel, Error> => {
     const observer = new QueryObserver<SpeechModel, Error>(queryClient, {
@@ -110,7 +117,9 @@ const harness = (): {
   };
   const progressOf = (options: SpeechModelOptions): SpeechModelProgress | null | undefined =>
     queryClient.getQueryData<SpeechModelProgress | null>(models.progressQueryKey(options));
-  return { models, engines, downloads, observe, progressOf };
+  const deviceOf = (options: SpeechModelOptions): Promise<Device> =>
+    queryClient.fetchQuery(models.deviceQueryOptions(options));
+  return { models, engines, downloads, pickDevice, observe, progressOf, deviceOf };
 };
 
 /** Run a request through its download and load, answering both. */
@@ -119,8 +128,7 @@ const loadFully = async (h: ReturnType<typeof harness>, options: SpeechModelOpti
   await settled();
   h.downloads[h.downloads.length - 1].finish();
   await settled();
-  const engine = h.engines[h.engines.length - 1];
-  engine.finishLoad(engine.device);
+  h.engines[h.engines.length - 1].finishLoad();
   return request;
 };
 
@@ -136,7 +144,7 @@ describe("the page's speech models", () => {
 
     h.downloads[0].finish();
     await settled();
-    h.engines[0].finishLoad("webgpu");
+    h.engines[0].finishLoad();
 
     await expect(request).resolves.toEqual({ device: "webgpu" });
     expect(observer.getCurrentResult()).toMatchObject({ status: "success", data: { device: "webgpu" } });
@@ -149,31 +157,93 @@ describe("the page's speech models", () => {
     await settled();
     h.downloads[0].finish();
     await settled();
-    h.engines[0].finishLoad("wasm");
+    h.engines[0].finishLoad();
     await Promise.all([first, second]);
 
-    await expect(h.models.request(BASE)).resolves.toEqual({ device: "wasm" });
+    await expect(h.models.request(BASE)).resolves.toEqual({ device: "webgpu" });
     expect(h.downloads).toHaveLength(1);
     expect(h.engines).toHaveLength(1);
   });
 
-  it("makes sure the bundle is downloaded before it loads the engine, keeping each step's progress", async () => {
+  it("downloads the engine's files for the device it runs on before it loads the engine, keeping each step's progress", async () => {
     const h = harness();
     const request = h.models.request(BASE);
     await settled();
     expect(h.engines).toHaveLength(0);
+    expect(h.downloads.map((download) => download.variant)).toEqual([{ engineId: "moonshine-base", device: "webgpu" }]);
 
     h.downloads[0].reportProgress(100, 400);
-    expect(h.progressOf(BASE)).toEqual({ phase: "download", loadedBytes: 100, totalBytes: 400 });
+    expect(h.progressOf(BASE)).toEqual({ phase: "download", device: "webgpu", loadedBytes: 100, totalBytes: 400 });
     h.downloads[0].finish();
     await settled();
 
     h.engines[0].reportProgress(30, 60);
-    expect(h.progressOf(BASE)).toEqual({ phase: "load", loadedBytes: 30, totalBytes: 60 });
-    h.engines[0].finishLoad("webgpu");
+    expect(h.progressOf(BASE)).toEqual({ phase: "load", device: "webgpu", loadedBytes: 30, totalBytes: 60 });
+    h.engines[0].finishLoad();
     await request;
 
     expect(h.progressOf(BASE)).toBeNull();
+  });
+
+  it("picks the device once for the page, and says which it picked before any load", async () => {
+    const h = harness();
+    await expect(h.deviceOf(BASE)).resolves.toBe("webgpu");
+    await loadFully(h, BASE);
+    h.engines[0].die(new Error("GPU process crashed"));
+    await settled();
+    await loadFully(h, BASE);
+
+    expect(h.pickDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to WebAssembly when the engine fails to load on WebGPU, downloading its WebAssembly files only then", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const h = harness();
+    const request = h.models.request(BASE);
+    await settled();
+    h.downloads[0].finish();
+    await settled();
+    h.engines[0].failLoad(new SpeechEngineLoadError("no WebGPU device"));
+    await settled();
+
+    expect(h.engines[0].client.dispose).toHaveBeenCalled();
+    expect(h.downloads.map((download) => download.variant.device)).toEqual(["webgpu", "wasm"]);
+    h.downloads[1].finish();
+    await settled();
+    expect(h.engines[1].device).toBe("wasm");
+    h.engines[1].finishLoad();
+
+    await expect(request).resolves.toEqual({ device: "wasm" });
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("does not fall back when the download for WebGPU fails, since WebAssembly's would fail the same way", async () => {
+    const h = harness();
+    const request = h.models.request(BASE);
+    await settled();
+    h.downloads[0].fail(new SpeechModelDownloadError("Download failed: offline"));
+
+    await expect(request).rejects.toBeInstanceOf(SpeechModelDownloadError);
+    expect(h.downloads).toHaveLength(1);
+    expect(h.engines).toHaveLength(0);
+  });
+
+  it("rejects with WebAssembly's failure when the engine loads on neither device", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const h = harness();
+    const request = h.models.request(BASE);
+    await settled();
+    h.downloads[0].finish();
+    await settled();
+    h.engines[0].failLoad(new SpeechEngineLoadError("no WebGPU device"));
+    await settled();
+    h.downloads[1].finish();
+    await settled();
+    h.engines[1].failLoad(new SpeechEngineLoadError("out of memory"));
+
+    await expect(request).rejects.toThrow("out of memory");
+    warn.mockRestore();
   });
 
   it("loads the engine the options name, on the device the page prefers", async () => {
@@ -199,9 +269,9 @@ describe("the page's speech models", () => {
     expect(observer.getCurrentResult().status).toBe("success");
   });
 
-  it("rejects a request whose engine fails to load, and lets that worker go", async () => {
+  it("rejects a request whose engine fails to load on WebAssembly, and lets that worker go", async () => {
     const h = harness();
-    const request = h.models.request(BASE);
+    const request = h.models.request(TINY);
     await settled();
     h.downloads[0].finish();
     await settled();
@@ -209,6 +279,7 @@ describe("the page's speech models", () => {
 
     await expect(request).rejects.toThrow("model missing");
     expect(h.engines[0].client.dispose).toHaveBeenCalled();
+    expect(h.downloads).toHaveLength(1);
   });
 
   it("takes the model for not loaded once its worker dies", async () => {
@@ -261,7 +332,7 @@ describe("transcribing on the page's speech model", () => {
     await settled();
     h.downloads[1].finish();
     await settled();
-    h.engines[1].finishLoad("webgpu");
+    h.engines[1].finishLoad();
     await settled();
     h.engines[1].transcriptions[0].resolve("after the loss");
 

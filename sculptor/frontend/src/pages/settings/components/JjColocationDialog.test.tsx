@@ -38,7 +38,7 @@ const statusWithLoginShellJj = (loginShellJj: DependenciesStatus["loginShellJj"]
   jj: { installed: true, isVersionInRange: true, mode: "MANAGED", source: "MANAGED", version: "0.47.1" },
   jjReadiness: { blocker: null, identity: { name: "Ada", email: "ada@example.com" } },
   loginShellJj,
-  voiceModels: { installed: false },
+  voiceModels: [],
 });
 
 const onClose = vi.fn();

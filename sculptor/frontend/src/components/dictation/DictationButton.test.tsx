@@ -152,7 +152,7 @@ describe("DictationButton", () => {
   it("eases into a label with the load's progress while the model's load is shown", () => {
     const { mic, label } = renderButton({
       state: "loading",
-      progress: { phase: "download", loadedBytes: 1, totalBytes: 4 },
+      progress: { phase: "download", device: "webgpu", loadedBytes: 1, totalBytes: 4 },
       download: { totalBytes: 4 },
     });
     const morph = morphOf(mic);
@@ -167,7 +167,7 @@ describe("DictationButton", () => {
   it("makes the label the button that dismisses the load, and says so", () => {
     const { label, props } = renderButton({
       state: "loading",
-      progress: { phase: "download", loadedBytes: 1, totalBytes: 4 },
+      progress: { phase: "download", device: "webgpu", loadedBytes: 1, totalBytes: 4 },
     });
     expect(label.tagName).toBe("BUTTON");
     expect(label.type).toBe("button");

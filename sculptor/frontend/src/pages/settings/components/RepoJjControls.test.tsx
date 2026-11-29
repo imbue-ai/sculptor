@@ -51,7 +51,7 @@ const JJ_AVAILABLE_STATUS: DependenciesStatus = {
   gh: makeInfo({}),
   jj: makeInfo({ installed: true }),
   jjReadiness: { blocker: null, identity: { name: "Ada Lovelace", email: "ada@example.com" } },
-  voiceModels: makeInfo({}),
+  voiceModels: [],
 };
 
 const NOT_INSTALLED_REASON = "jj is not installed: install it or set its path on the Jujutsu settings page";
