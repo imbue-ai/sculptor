@@ -7,6 +7,7 @@ from sculptor.services.dependency_management_service import DependencyManagement
 from sculptor.services.user_config.user_config import read_jj_snapshot_max_new_file_size_mib
 from sculptor.services.workspace_service.vcs.git_cli import GitCli
 from sculptor.services.workspace_service.vcs.interfaces import WorkspaceVcs
+from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.services.workspace_service.vcs.vcs_runners import VcsRunners
 from sculptor.services.workspace_service.vcs.vcs_runners import build_vcs_runners
 from sculptor.services.workspace_service.vcs.workspace_vcs_selection import make_workspace_vcs
@@ -22,6 +23,11 @@ def _make_test_vcs_runners(concurrency_group: ConcurrencyGroup) -> VcsRunners:
 def make_test_git_cli(concurrency_group: ConcurrencyGroup) -> GitCli:
     """A `GitCli` that runs the binaries the dependency service resolves, as the workspace service's does."""
     return _make_test_vcs_runners(concurrency_group).git
+
+
+def make_test_jj_cli(concurrency_group: ConcurrencyGroup) -> JjCli:
+    """A `JjCli` that runs the jj the dependency service resolves, as the workspace service's does."""
+    return _make_test_vcs_runners(concurrency_group).jj
 
 
 def make_test_git_workspace_vcs(

@@ -86,9 +86,10 @@ def get_sculpt_bin_dir(executable_parent: Path | None = None, *, packaged: bool 
 def get_jj_bin_dir() -> Path:
     """Return the directory, under the internal folder, that holds only a ``jj`` symlink, without touching it.
 
-    Processes launched in jj workspaces get this directory at the front of
-    PATH, so the ``jj`` they type is the one Sculptor resolved (managed or
-    custom), as ``sculpt-bin/`` does for ``sculpt``. ``link_jj_bin`` keeps it.
+    Processes launched in any workspace get this directory at the front of
+    PATH while Sculptor resolves a jj, so the ``jj`` they type is the one
+    Sculptor resolved (managed or custom), as ``sculpt-bin/`` does for
+    ``sculpt``. ``link_jj_bin`` keeps it.
     """
     return get_internal_folder() / "jj-bin"
 

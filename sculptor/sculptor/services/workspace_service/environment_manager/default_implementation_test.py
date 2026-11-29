@@ -25,6 +25,7 @@ from sculptor.services.workspace_service.vcs.git_workspace_vcs import GitWorkspa
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.workspace_vcs import make_test_git_cli
 from sculptor.testing.workspace_vcs import make_test_git_workspace_vcs
+from sculptor.testing.workspace_vcs import make_test_jj_cli
 from sculptor.testing.workspace_vcs import make_test_jj_workspace_vcs
 
 
@@ -288,7 +289,12 @@ class _CheckoutRejectingGitWorkspaceVcs(GitWorkspaceVcs):
     def __init__(
         self, initialization_strategy: GitInitializationStrategy, concurrency_group: ConcurrencyGroup
     ) -> None:
-        super().__init__(initialization_strategy, make_test_git_cli(concurrency_group), concurrency_group)
+        super().__init__(
+            initialization_strategy,
+            make_test_git_cli(concurrency_group),
+            make_test_jj_cli(concurrency_group),
+            concurrency_group,
+        )
         self.verified_locations: list[CheckoutLocation] = []
 
     def verify_checkout(self, location: CheckoutLocation) -> None:

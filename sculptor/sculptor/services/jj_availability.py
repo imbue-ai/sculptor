@@ -1,5 +1,5 @@
 """Why jj cannot be used right now, worded for the user from its readiness, the error that carries it, whether
-Sculptor's jj can still read a repository, and the step that lets a process launch in a jj workspace."""
+Sculptor's jj can still read a repository, and the step that points jj-bin at Sculptor's jj before a launch."""
 
 from pathlib import Path
 from typing import assert_never
@@ -99,3 +99,15 @@ def prepare_jj_for_launch(dependency_management_service: DependencyManagementSer
     if binary is None:
         raise JjUnavailableError(_NOT_INSTALLED_REASON)
     link_jj_bin(Path(binary))
+
+
+def link_jj_bin_to_resolved_jj(dependency_management_service: DependencyManagementService) -> None:
+    """Point jj-bin at the jj Sculptor resolves, checking no readiness; leave jj-bin as it was while none resolves.
+
+    Run it right before launching a process in a git workspace, where jj gates
+    nothing: the process finds Sculptor's jj first while there is one, and the
+    user's own jj otherwise.
+    """
+    binary = dependency_management_service.resolve_binary_path(Dependency.JJ)
+    if binary is not None:
+        link_jj_bin(Path(binary))

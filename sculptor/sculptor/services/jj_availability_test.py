@@ -11,6 +11,7 @@ from sculptor.services.dependency_management_service import DependencyManagement
 from sculptor.services.jj_availability import JjUnavailableError
 from sculptor.services.jj_availability import can_jj_read
 from sculptor.services.jj_availability import describe_jj_unavailability
+from sculptor.services.jj_availability import link_jj_bin_to_resolved_jj
 from sculptor.services.jj_availability import prepare_jj_for_launch
 from sculptor.services.jj_availability import require_jj_available
 from sculptor.services.jj_version import JJ_PINNED_VERSION
@@ -123,7 +124,7 @@ def dependency_management_service(jj_isolated_env: JjIsolatedEnv) -> Iterator[De
     set_user_config_instance(None)
 
 
-def _resolve_jj_to(jj_path: Path) -> None:
+def _resolve_jj_to(jj_path: Path | str) -> None:
     set_user_config_instance(
         UserConfig(
             user_email="test@example.com",
@@ -184,3 +185,31 @@ def test_preparing_a_launch_refuses_while_the_git_jj_runs_is_too_old_to_fetch_wi
 
     assert str(raised.value).startswith(f"jj runs git 2.39.5 at {old_git} to fetch and push")
     assert not (get_jj_bin_dir() / "jj").is_symlink()
+
+
+def test_linking_jj_bin_for_a_git_workspace_points_it_at_the_resolved_jj_without_checking_readiness(
+    dependency_management_service: DependencyManagementService,
+    isolated_sculptor_folder: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    old_jj = tmp_path / "jj"
+    old_jj.write_text(f'#!/bin/sh\necho "jj 0.28.2-{uuid4().hex}"\n')
+    old_jj.chmod(0o755)
+    _resolve_jj_to(old_jj)
+
+    link_jj_bin_to_resolved_jj(dependency_management_service)
+
+    assert (get_jj_bin_dir() / "jj").readlink() == old_jj
+
+
+def test_linking_jj_bin_for_a_git_workspace_leaves_it_as_it_was_while_sculptor_resolves_no_jj(
+    dependency_management_service: DependencyManagementService,
+    jj_binary: JjBinary,
+    isolated_sculptor_folder: Path,  # noqa: F811
+) -> None:
+    link_jj_bin(jj_binary.path)
+    _resolve_jj_to("CUSTOM")
+
+    link_jj_bin_to_resolved_jj(dependency_management_service)
+
+    assert (get_jj_bin_dir() / "jj").readlink() == jj_binary.path

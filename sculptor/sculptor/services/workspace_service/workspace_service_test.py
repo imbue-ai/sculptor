@@ -14,6 +14,7 @@ from pydantic import PrivateAttr
 
 from sculptor.config.settings import SculptorSettings
 from sculptor.config.settings import TEST_LOG_PATH
+from sculptor.config.user_config import DependencyPaths
 from sculptor.database.models import Project
 from sculptor.database.workspace_enums import DiffStatus
 from sculptor.database.workspace_enums import WorkspaceInitializationStrategy
@@ -31,6 +32,8 @@ from sculptor.primitives.ids import TaskID
 from sculptor.primitives.ids import WorkspaceID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
 from sculptor.services.data_model_service.data_types import DataModelTransaction
+from sculptor.services.user_config.user_config import get_user_config_instance
+from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.services.workspace_service.api import FileNotFoundAtRefError
 from sculptor.services.workspace_service.api import WorkspaceFilesUnavailableError
 from sculptor.services.workspace_service.api import WorkspaceNotFoundError
@@ -61,6 +64,9 @@ from sculptor.services.workspace_service.vcs.interfaces import WorkspaceVcs
 from sculptor.testing.git_snapshot import FullLocalGitRepo
 from sculptor.testing.git_snapshot import GitCommitSnapshot
 from sculptor.testing.git_snapshot import create_repo_from_snapshot
+from sculptor.testing.jj_repos import JjBinary
+from sculptor.testing.sculptor_folder import isolated_sculptor_folder  # noqa: F401
+from sculptor.utils.build import get_jj_bin_dir
 from sculptor.utils.shutdown import GLOBAL_SHUTDOWN_EVENT
 
 # Running from source, the Sculptor data folder resolves to ``<repo>/.dev_sculptor``
@@ -855,6 +861,51 @@ def _initialize_project_without_setup_command(
     project = transaction.update_project_fields(initialized_project.object_id, workspace_setup_command="")
     assert project is not None
     return project
+
+
+def _launch_an_in_place_workspace(
+    test_service_collection: CompleteServiceCollection, concurrency_group: ConcurrencyGroup, tmp_path: Path
+) -> None:
+    repo_path = _create_isolated_git_repo(tmp_path / "repo", concurrency_group)
+    with test_service_collection.data_model_service.open_transaction(request_id=RequestID()) as transaction:
+        project = _initialize_project_without_setup_command(test_service_collection, repo_path, transaction)
+        workspace = test_service_collection.workspace_service.create_workspace(
+            project=project,
+            initialization_strategy=WorkspaceInitializationStrategy.IN_PLACE,
+            source_branch=None,
+            requested_branch_name=None,
+            description="In-place launch",
+            transaction=transaction,
+        )
+    _open_agent_environment_and_read_its_id(test_service_collection, project, workspace.object_id, concurrency_group)
+
+
+def test_a_launch_in_a_git_workspace_points_jj_bin_at_the_jj_sculptor_resolves(
+    isolated_sculptor_folder: Path,  # noqa: F811
+    jj_resolved_to_the_pinned_binary: None,
+    jj_binary: JjBinary,
+    test_service_collection: CompleteServiceCollection,
+    test_root_concurrency_group: ConcurrencyGroup,
+    tmp_path: Path,
+) -> None:
+    _launch_an_in_place_workspace(test_service_collection, test_root_concurrency_group, tmp_path)
+
+    assert (get_jj_bin_dir() / "jj").readlink() == jj_binary.path
+
+
+def test_a_launch_in_a_git_workspace_links_no_jj_while_sculptor_resolves_none(
+    isolated_sculptor_folder: Path,  # noqa: F811
+    test_service_collection: CompleteServiceCollection,
+    test_root_concurrency_group: ConcurrencyGroup,
+    tmp_path: Path,
+) -> None:
+    set_user_config_instance(
+        get_user_config_instance().model_copy(update={"dependency_paths": DependencyPaths(jj="CUSTOM")})
+    )
+
+    _launch_an_in_place_workspace(test_service_collection, test_root_concurrency_group, tmp_path)
+
+    assert not (get_jj_bin_dir() / "jj").is_symlink()
 
 
 def test_delete_worktree_workspace_removes_the_worktree_and_its_merged_branch(

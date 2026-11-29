@@ -32,13 +32,16 @@ from sculptor.services.workspace_service.vcs.data_types import CheckoutLocation
 from sculptor.services.workspace_service.vcs.data_types import CheckoutSpec
 from sculptor.services.workspace_service.vcs.errors import VcsCommandError
 from sculptor.services.workspace_service.vcs.git_workspace_vcs import GitWorkspaceVcs
+from sculptor.testing.jj_launch_environment import GitLaunchEnvironment
 from sculptor.testing.jj_launch_environment import JjLaunchEnvironment
+from sculptor.testing.jj_launch_environment import git_environment_with_sculptors_jj  # noqa: F401
 from sculptor.testing.jj_launch_environment import jj_environment_nested_in_git_repository  # noqa: F401
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.local_git_repo import LocalGitRepo
 from sculptor.testing.sculptor_folder import isolated_sculptor_folder  # noqa: F401
 from sculptor.testing.workspace_vcs import make_test_git_cli
 from sculptor.testing.workspace_vcs import make_test_git_workspace_vcs
+from sculptor.testing.workspace_vcs import make_test_jj_cli
 
 
 class _SpecRecordingGitWorkspaceVcs(GitWorkspaceVcs):
@@ -47,7 +50,12 @@ class _SpecRecordingGitWorkspaceVcs(GitWorkspaceVcs):
     def __init__(
         self, initialization_strategy: GitInitializationStrategy, concurrency_group: ConcurrencyGroup
     ) -> None:
-        super().__init__(initialization_strategy, make_test_git_cli(concurrency_group), concurrency_group)
+        super().__init__(
+            initialization_strategy,
+            make_test_git_cli(concurrency_group),
+            make_test_jj_cli(concurrency_group),
+            concurrency_group,
+        )
         self.created_specs: list[CheckoutSpec] = []
 
     def create_checkout(self, spec: CheckoutSpec) -> CheckoutLocation:
@@ -238,6 +246,30 @@ def test_the_setup_command_of_a_jj_workspace_runs_sculptors_jj_when_the_login_pr
     output = b"".join(chunks).decode()
     assert exit_code == 0, output
     assert output.splitlines()[0] == str(vcs_environment.path_prefixes[0] / "jj")
+    assert f"jj {jj_binary.version}" in output
+    assert "from the login profile" not in output
+
+
+def test_the_setup_command_of_a_git_workspace_runs_sculptors_jj_when_the_login_profile_puts_another_first(
+    git_environment_with_sculptors_jj: GitLaunchEnvironment,  # noqa: F811
+    jj_binary: JjBinary,
+    tmp_path: Path,
+) -> None:
+    launch = git_environment_with_sculptors_jj
+    other_jj_dir = tmp_path / "other_jj"
+    other_jj_dir.mkdir()
+    other_jj = other_jj_dir / "jj"
+    other_jj.write_text("#!/bin/sh\necho 'jj 0.28.2 from the login profile'\n")
+    other_jj.chmod(0o755)
+    (Path(os.environ["HOME"]) / ".bash_profile").write_text(f'export PATH="{other_jj_dir}:$PATH"\n')
+    chunks: list[bytes] = []
+
+    exit_code = launch.environment.run_setup_subprocess(
+        "jj --version", chunks.append, lambda _pid: None, Event(), launch.vcs.agent_environment(launch.location)
+    )
+
+    output = b"".join(chunks).decode()
+    assert exit_code == 0, output
     assert f"jj {jj_binary.version}" in output
     assert "from the login profile" not in output
 
