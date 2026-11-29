@@ -632,7 +632,14 @@ happens.
 **The user's own jj** (decision 20) is not part of JJ_AVAILABLE. When the user's
 login shell runs a jj older than Sculptor's, the Jujutsu page warns, and so does
 the colocation dialog before colocating. The warning names that jj's path and
-version and the version Sculptor runs, and blocks nothing.
+version and the version Sculptor runs, and blocks nothing. A newer jj can leave a
+repository in a format Sculptor's jj does not support. jj then says "This
+version of the jj binary doesn't support this type of repo", and the runner
+raises `JjUnsupportedRepositoryError` whether or not the command was checked, so
+no caller reads the failure as an answer (`is_jj_colocated` would otherwise say
+"not colocated"). The repository jj routes answer it with an error that names
+Sculptor's version and, when the login shell runs a newer jj, that jj's path and
+version, and offers Custom with the newer jj or a Sculptor release that pins it.
 
 **Identity** (decision 8). When jj has no identity, the Jujutsu settings page shows
 a form prefilled from `git config --global user.name` and `user.email`;
@@ -1064,8 +1071,9 @@ Where the code differs from sections D1 to D12, and why:
   through `_refusals_as_http_errors()`: 412 when jj is unavailable, and 409
   when the repository is not colocated, the pre-flight finds a blocker, a
   colocation is already running, or jj cannot read the repository, which
-  answers "Cannot read the repository: <error>". So turning the switch on
-  can also answer 412, and colocating can answer 409 for a blocker.
+  answers "Cannot read the repository: <error>", or, for a format Sculptor's
+  jj does not support, the error that names its version (D7). So turning the
+  switch on can also answer 412, and colocating can answer 409 for a blocker.
 - **The poller's revset is per workspace, not `& mutable()` (D4).** It
   reads `(::W ~ ::T) | W` for each workspace, flagging each revision with the
   targets it reaches; this is the same stack `read_identity` uses
@@ -1120,8 +1128,9 @@ Where the code differs from sections D1 to D12, and why:
 - **Decision 20 is not built yet (2026-11-23).** As built:
   - An out-of-range jj in the user's login shell is the `SHADOWED` blocker
     described below.
-  - Nothing recognises a repository that a newer jj of the user's has left
-    unreadable to Sculptor's jj.
+  - Only the repository jj routes word a repository that a newer jj changed
+    as decision 20 asks. Elsewhere, as when an agent starts in a jj workspace,
+    jj's own message is shown.
 
   Each is to be brought in line with decision 20.
 - **Readiness has six outcomes, not five (D7).** Beyond not installed, not
@@ -1280,6 +1289,21 @@ Workspace lifecycle:
 - `present("<workspace>"@)` tolerates a missing workspace in a revset, the
   trunk commit behind `main@origin` is immutable, and `JJ_EDITOR=false` makes
   an editor-invoking command fail at once.
+
+A repository a newer jj changed (probed on 2026-11-30, decision 20):
+
+- No jj newer than 0.47.1 had been released, so no real repository of that kind
+  existed to test. jj's changelog records an older jj failing on what a newer one
+  wrote only in 0.7, 0.9 and 0.11. Later format changes, such as the index in
+  0.33 and remote bookmarks in 0.34, were written in both formats.
+- jj names each store's format in a `type` file: `.jj/repo/{store,op_store,
+  op_heads,index,submodule_store,workspace_store}/type` and
+  `.jj/working_copy/type`. For a name it does not know, 0.47.1 exits 255 with
+  `Internal error: This version of the jj binary doesn't support this type of
+  repo` and `Caused by: Unsupported <store> backend type '<name>'`. It does so
+  on every command that loads the repository, with `--ignore-working-copy` or
+  without; `jj config get` and `jj --version` still work. This is the only
+  failure Sculptor recognises as a newer jj's.
 
 ## Process
 

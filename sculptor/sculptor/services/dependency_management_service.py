@@ -530,7 +530,7 @@ def _version_from_dir_name(name: str) -> Version:
     return Version(name[len(_VERSION_DIR_PREFIX) :])
 
 
-def _is_older_version(version: str, other_version: str) -> bool:
+def is_older_version(version: str, other_version: str) -> bool:
     """Whether `version` is older than `other_version`; False when either does not parse."""
     try:
         return Version(version) < Version(other_version)
@@ -1486,7 +1486,7 @@ class DependencyManagementService(Service):
         return LoginShellJj(
             path=found,
             version=version,
-            is_older_than_sculptors_jj=version is not None and _is_older_version(version, sculptor_jj_version),
+            is_older_than_sculptors_jj=version is not None and is_older_version(version, sculptor_jj_version),
         )
 
     def _find_unsupported_git_jj_runs(self, jj_binary: str) -> JjUnsupportedGit | None:

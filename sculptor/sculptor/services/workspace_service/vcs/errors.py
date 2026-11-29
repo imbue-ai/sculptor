@@ -36,6 +36,14 @@ class JjWorkingCopyStaleError(VcsCommandExitError):
     """
 
 
+class JjUnsupportedRepositoryError(VcsCommandExitError):
+    """A jj command failed because this jj does not support the repository's format, which a newer jj can leave.
+
+    Raised whether or not the command was checked: every command that loads the
+    repository fails this way, so no exit code means what its caller expects of it.
+    """
+
+
 class VcsCommandTimeoutError(VcsCommandError):
     """A version-control command ran past its timeout."""
 

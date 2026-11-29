@@ -1,5 +1,6 @@
 """Why jj cannot be used right now, worded for the user from its readiness, the error that carries it, whether
-Sculptor's jj can still read a repository, and the steps that point a jj-bin at Sculptor's jj before a launch."""
+Sculptor's jj can still read a repository, why it cannot read one a newer jj changed, and the steps that point a
+jj-bin at Sculptor's jj before a launch."""
 
 from pathlib import Path
 from typing import assert_never
@@ -9,6 +10,7 @@ from typing_extensions import TypeIs
 from sculptor.interfaces.environments.agent_execution_environment import Dependency
 from sculptor.interfaces.environments.errors import EnvironmentFailure
 from sculptor.services.dependency_management_service import DependencyManagementService
+from sculptor.services.dependency_management_service import is_older_version
 from sculptor.services.jj_version import JJ_PINNED_VERSION
 from sculptor.utils.build import link_git_workspace_jj_bin
 from sculptor.utils.build import link_jj_bin
@@ -19,6 +21,7 @@ from sculptor.web.data_types import JjNotRunnable
 from sculptor.web.data_types import JjReadiness
 from sculptor.web.data_types import JjUnsupportedGit
 from sculptor.web.data_types import JjUnsupportedVersion
+from sculptor.web.data_types import LoginShellJj
 
 _NOT_INSTALLED_REASON = "jj is not installed: install it or set its path on the Jujutsu settings page"
 
@@ -56,6 +59,34 @@ def describe_jj_unavailability(readiness: JjReadiness) -> str | None:
             return "jj has no author identity: set its user.name and user.email on the Jujutsu settings page"
         case _ as unreachable:
             assert_never(unreachable)
+
+
+def describe_unsupported_repository(sculptor_jj_version: str | None, login_shell_jj: LoginShellJj | None) -> str:
+    """Why Sculptor's jj cannot read a repository in a format it does not support, and the two fixes.
+
+    The jj that changed the repository is named when it is the one the user's
+    login shell runs, the only jj of theirs Sculptor knows the version of.
+    """
+    sculptor_version = sculptor_jj_version or "(unknown version)"
+    problem = f"Sculptor's jj {sculptor_version} cannot read this repository, which a newer jj has changed."
+    newer_version = login_shell_jj.version if login_shell_jj is not None else None
+    if (
+        login_shell_jj is None
+        or newer_version is None
+        or sculptor_jj_version is None
+        or not is_older_version(sculptor_jj_version, newer_version)
+    ):
+        return (
+            problem
+            + " To fix this, choose Custom on the Jujutsu settings page with the newer jj,"
+            + " or upgrade Sculptor once a release pins a jj that new."
+        )
+    return (
+        problem
+        + f" Your login shell runs jj {newer_version} at {login_shell_jj.path}."
+        + " To fix this, choose Custom on the Jujutsu settings page with that jj,"
+        + f" or upgrade Sculptor once a release pins jj {newer_version} or newer."
+    )
 
 
 def can_jj_read(readiness: JjReadiness) -> TypeIs[JjAvailable | JjUnsupportedGit | JjNoIdentity]:

@@ -19,11 +19,14 @@ from sculptor.primitives.ids import ProjectID
 from sculptor.primitives.ids import RequestID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
 from sculptor.services.jj_availability import describe_jj_unavailability
+from sculptor.services.jj_availability import describe_unsupported_repository
+from sculptor.services.jj_version import JJ_PINNED_VERSION
 from sculptor.services.user_config.user_config import get_default_user_config_instance
 from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjIsolatedEnv
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import run_jj
 from sculptor.web.auth import authenticate_anonymous
 from sculptor.web.data_types import JjBlocker
@@ -453,4 +456,36 @@ def test_every_repository_jj_route_conflicts_when_jj_fails_checking_colocation(
 
     assert response.status_code == 409, response.text
     assert response.json()["detail"].startswith("Cannot read the repository: ")
+    assert _read_use_jj_for_new_workspaces(test_services, project) is False
+
+
+@pytest.mark.parametrize(
+    ("method", "path_suffix", "body"),
+    [
+        ("GET", "jj", None),
+        ("POST", "jj/colocate", None),
+        ("PUT", "use_jj_for_new_workspaces", {"useJjForNewWorkspaces": True}),
+        ("GET", "jj/bookmarks", None),
+    ],
+    ids=["preflight", "colocate", "use_jj_for_new_workspaces", "bookmarks"],
+)
+def test_every_repository_jj_route_names_sculptors_jj_when_a_newer_jj_changed_the_repository(
+    jj_resolved_to_the_pinned_binary: None,
+    client: TestClient,
+    test_services: CompleteServiceCollection,
+    jj_colocated_repo: JjColocatedRepo,
+    method: str,
+    path_suffix: str,
+    body: dict[str, object] | None,
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+    project = _register_project(test_services, jj_colocated_repo.path)
+
+    response = client.request(method, f"/api/v1/projects/{project.object_id}/{path_suffix}", json=body)
+
+    # Which other jj the login shell runs depends on the machine, so the expected text is built from the status.
+    status = test_services.dependency_management_service.get_status()
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == describe_unsupported_repository(status.jj.version, status.login_shell_jj)
+    assert f"Sculptor's jj {JJ_PINNED_VERSION} cannot read this repository" in response.json()["detail"]
     assert _read_use_jj_for_new_workspaces(test_services, project) is False
