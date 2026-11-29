@@ -28,8 +28,8 @@ export type AsrWorkerInit = {
   wasmBaseUrl: string;
   token: string | null;
   tokenParam: string;
-  /** Chosen on the main thread (only WebGPU when an adapter really exists);
-   *  the worker falls back to wasm/q8 itself if this device fails to load. */
+  /** Chosen on the main thread, which falls back to WebAssembly itself when this
+   *  device fails to load, once the backend holds WebAssembly's weights too. */
   device: Device;
   dtype: Dtype;
 };
@@ -44,7 +44,7 @@ export type AsrWorkerRequest = AsrWorkerInit | AsrWorkerTranscribe;
 
 export type AsrWorkerResponse =
   | { type: "progress"; loadedBytes: number; totalBytes: number }
-  | { type: "ready"; device: Device }
+  | { type: "ready" }
   | { type: "init-error"; message: string }
   | { type: "result"; id: number; text: string }
   | { type: "transcribe-error"; id: number; message: string };
@@ -82,7 +82,7 @@ const createLoadProgressReporter = (post: (response: AsrWorkerResponse) => void)
   };
 };
 
-const loadPipeline = async (init: AsrWorkerInit, post: (response: AsrWorkerResponse) => void): Promise<Device> => {
+const loadPipeline = async (init: AsrWorkerInit, post: (response: AsrWorkerResponse) => void): Promise<void> => {
   const transformers = await import("@huggingface/transformers");
   transformers.env.allowLocalModels = false;
   // The backend keeps the one checked copy of every file. The library's own Cache Storage copy is keyed by URL,
@@ -97,27 +97,16 @@ const loadPipeline = async (init: AsrWorkerInit, post: (response: AsrWorkerRespo
   }
   maxTokensPerSecond = init.maxTokensPerSecond;
   const reportProgress = createLoadProgressReporter(post);
-  // The explicit task type argument keeps `pipeline`'s return from widening
-  // into the whole-task union (which TS reports as "too complex to represent").
-  const load = (device: Device, dtype: Dtype): Promise<AsrTranscriber> =>
-    transformers.pipeline<"automatic-speech-recognition">("automatic-speech-recognition", init.modelId, {
-      dtype,
-      device,
-      progress_callback: reportProgress,
-    });
-  return withVoiceModelFetchAuth(
+  await withVoiceModelFetchAuth(
     { modelsBase: init.modelsBaseUrl, token: init.token, tokenParam: init.tokenParam },
-    async (): Promise<Device> => {
-      try {
-        transcriber = await load(init.device, init.dtype);
-        return init.device;
-      } catch (error) {
-        if (init.device === "wasm") throw error;
-        // An adapter can exist yet fail to load the model; wasm/q8 always works.
-        console.warn(`Loading ${init.modelId} on ${init.device} failed; loading it on WebAssembly instead:`, error);
-        transcriber = await load("wasm", "q8");
-        return "wasm";
-      }
+    async (): Promise<void> => {
+      // The explicit task type argument keeps `pipeline`'s return from widening
+      // into the whole-task union (which TS reports as "too complex to represent").
+      transcriber = await transformers.pipeline<"automatic-speech-recognition">(
+        "automatic-speech-recognition",
+        init.modelId,
+        { dtype: init.dtype, device: init.device, progress_callback: reportProgress },
+      );
     },
   );
 };
@@ -137,8 +126,8 @@ export const handleWorkerMessage = async (
 ): Promise<void> => {
   if (request.type === "init") {
     try {
-      const device = await loadPipeline(request, post);
-      post({ type: "ready", device });
+      await loadPipeline(request, post);
+      post({ type: "ready" });
     } catch (error) {
       post({ type: "init-error", message: describeError(error) });
     }

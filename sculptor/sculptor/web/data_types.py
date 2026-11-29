@@ -29,6 +29,8 @@ from sculptor.primitives.ids import WorkspaceID
 from sculptor.services.data_model_service.api import CompletedTransaction
 from sculptor.services.task_service.api import TaskMessageContainer
 from sculptor.services.terminal_agent_registry.registry import TerminalAgentRegistration
+from sculptor.services.voice_models import VoiceModelDevice
+from sculptor.services.voice_models import VoiceModelEngineId
 from sculptor.services.workspace_service.vcs.data_types import GitOperationResult
 from sculptor.state.chat_state import AskUserQuestionData
 from sculptor.state.messages import EffortLevel
@@ -834,6 +836,29 @@ class InstallProgress(SerializableModel):
     total_bytes: int | None = None
 
 
+class VoiceModelStatus(SerializableModel):
+    """What this machine holds of the voice model one engine runs on one device, which a page downloads by itself."""
+
+    engine_id: VoiceModelEngineId
+    device: VoiceModelDevice
+    # Every file the engine loads on the device is downloaded and checked.
+    is_installed: bool
+    # The bytes an install would download now: only the files not already here,
+    # so 0 once installed.
+    download_size_bytes: int
+    # While an install of this one is waiting or running.
+    install_progress: InstallProgress | None = None
+    # Why the last install of this one failed; cleared when it is asked for again.
+    install_error: str | None = None
+
+
+class InstallVoiceModelRequest(SerializableModel):
+    """Download the voice model one engine runs on one device."""
+
+    engine_id: VoiceModelEngineId
+    device: VoiceModelDevice
+
+
 class BinaryMode(UpperCaseStrEnum):
     MANAGED = auto()
     CUSTOM = auto()
@@ -875,10 +900,6 @@ class DependencyInfo(SerializableModel):
     # a stale, out-of-range binary. Cleared when a new install starts or one
     # succeeds.
     install_error: str | None = None
-    # How many bytes a managed install would download, for artifacts whose size
-    # is known before the download starts (the voice-models bundle); None once
-    # installed, and for tools whose size is only learned from the download.
-    download_size_bytes: int | None = None
 
 
 class AuthResult(SerializableModel):
@@ -1129,10 +1150,9 @@ class DependenciesStatus(SerializableModel):
     # a workspace terminal. None when the shell runs Sculptor's jj, or when jj is not otherwise ready.
     # It can be older than the rest of the status, since not every computation asks the shell.
     login_shell_jj: LoginShellJj | None = None
-    # The renderer's speech-to-text model bundle — a managed artifact (data
-    # files, no binary), so only its installed/version/progress/error fields
-    # are meaningful.
-    voice_models: DependencyInfo
+    # The renderer's speech-to-text models, one entry per engine on each device
+    # it runs on; a page downloads only the one it dictates with.
+    voice_models: tuple[VoiceModelStatus, ...]
 
 
 class RemoteRepo(SerializableModel):

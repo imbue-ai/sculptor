@@ -30,7 +30,7 @@ const makeStatus = (pi: DependencyInfo): DependenciesStatus => ({
   gh: makeInfo({}),
   jj: makeInfo({}),
   jjReadiness: { blocker: "NOT_INSTALLED" },
-  voiceModels: makeInfo({}),
+  voiceModels: [],
 });
 
 describe("isPiAvailableAtom", () => {

@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { usePageVoiceModel } from "~/common/hooks/usePageVoiceModel.ts";
 import { shouldHandleKeybinding } from "~/common/keybindings/matching.ts";
 import { useKeybinding, useKeybindingDisplayText } from "~/common/keybindings/useKeybinding.ts";
 import { dependenciesStatusAtom } from "~/common/state/atoms/dependenciesStatus.ts";
@@ -19,7 +20,8 @@ import type { ScreenWakeLock } from "~/common/voice/screenWakeLock.ts";
 import { browserWakeLockHost, createScreenWakeLock } from "~/common/voice/screenWakeLock.ts";
 import type { SpeechModel, SpeechModelProgress } from "~/common/voice/speechModel.ts";
 import { getSpeechModels, getVoiceQueryClient } from "~/common/voice/speechModel.ts";
-import { describeHost, isDictationSupported, pageDeviceClass, pageDictationOptions } from "~/common/voice/support.ts";
+import { pageDeviceClass, pageDictationOptions } from "~/common/voice/support.ts";
+import { findVoiceModelStatus } from "~/common/voice/voiceModelDownload.ts";
 
 /**
  * Where a surface's dictated words go. The hook says when a span opens at the caret, what its final words and
@@ -132,7 +134,8 @@ const isShortcutForSurface = (surface: HTMLElement, target: EventTarget | null):
  */
 export const useDictation = (inputs: UseDictationInputs): DictationController => {
   const { surfaceRef, isDisabled, resetKey } = inputs;
-  const isDictationOffered = useMemo(() => isDictationSupported(describeHost()), []);
+  // The engine and device the page dictates with: the files a first load downloads are that device's.
+  const { isOffered: isDictationOffered, variant: pageVariant } = usePageVoiceModel();
   const models = getSpeechModels();
   const queryClient = getVoiceQueryClient();
   const loadQuery = useQuery<SpeechModel, Error>(
@@ -435,12 +438,15 @@ export const useDictation = (inputs: UseDictationInputs): DictationController =>
   const isLoadDrawn = isWatchingLoad && !isLoaded && loadQuery.fetchStatus === "fetching";
   const buttonState: DictationButtonState =
     dictationState !== "idle" ? dictationState : isLoadDrawn ? "loading" : isLoaded ? "ready" : "load-needed";
+  const pageVoiceModel = pageVariant === undefined ? undefined : findVoiceModelStatus(voiceModels, pageVariant);
+  // A first load downloads what the backend lacks of the device's files; one with every file on disk already, to
+  // adopt rather than download, is a load like any other.
   const download = useMemo(
     () =>
-      voiceModels !== undefined && !voiceModels.installed
-        ? { totalBytes: voiceModels.downloadSizeBytes ?? undefined }
+      pageVoiceModel !== undefined && !pageVoiceModel.isInstalled && pageVoiceModel.downloadSizeBytes > 0
+        ? { totalBytes: pageVoiceModel.downloadSizeBytes }
         : undefined,
-    [voiceModels],
+    [pageVoiceModel],
   );
 
   const notice = useMemo(
@@ -462,14 +468,23 @@ export const useDictation = (inputs: UseDictationInputs): DictationController =>
     [shownProblem, handlePress],
   );
 
-  // The backend streams its download's progress far more often than the load reads it back, so while the bundle
-  // downloads the label follows the stream.
-  const streamedDownload = voiceModels?.installProgress;
+  // The backend streams its download's progress far more often than the load reads it back, so while the files
+  // download the label follows the stream: of the device the load says it downloads for (WebAssembly once WebGPU
+  // has failed), or, before the load has said anything, of the page's own.
   const loadProgress = progressQuery.data ?? undefined;
+  const downloadingDevice = loadProgress?.device ?? pageVariant?.device;
+  const streamedDownload =
+    downloadingDevice === undefined
+      ? undefined
+      : findVoiceModelStatus(voiceModels, { engineId: dictationOptions.engineId, device: downloadingDevice })
+          ?.installProgress;
   const progress: SpeechModelProgress | undefined =
-    streamedDownload && (loadProgress === undefined || loadProgress.phase === "download")
+    streamedDownload &&
+    downloadingDevice !== undefined &&
+    (loadProgress === undefined || loadProgress.phase === "download")
       ? {
           phase: "download",
+          device: downloadingDevice,
           loadedBytes: streamedDownload.bytesDownloaded,
           totalBytes: streamedDownload.totalBytes ?? 0,
         }

@@ -5,15 +5,13 @@
 // worker-reload pattern).
 
 import type { AsrWorkerInit, AsrWorkerResponse } from "./asrWorker.ts";
-import type { Device } from "./engines.ts";
 import { SpeechEngineLoadError, SpeechEngineLostError } from "./speechModelErrors.ts";
 
 export type AsrClientConfig = Omit<AsrWorkerInit, "type">;
 
 export type AsrClient = {
-  /** Resolves with the device the pipeline loaded on (the worker may fall back to WebAssembly); rejects on init
-   *  failure. */
-  ready: Promise<Device>;
+  /** Resolves once the pipeline has loaded on the device it was given; rejects on init failure. */
+  ready: Promise<void>;
   /** Resolves, with why, once the worker is gone: crashed, failed to load, or disposed. Never rejects. */
   dead: Promise<Error>;
   isDead: boolean;
@@ -32,12 +30,12 @@ export const createAsrClient = (inputs: {
   const worker = new Worker(new URL("./asrWorker.ts", import.meta.url), { type: "module" });
   const pending = new Map<number, PendingRequest>();
   let nextId = 0;
-  let resolveReady: (device: Device) => void = () => undefined;
+  let resolveReady: () => void = () => undefined;
   let rejectReady: (error: Error) => void = () => undefined;
   let resolveDead: (error: Error) => void = () => undefined;
 
   const client: AsrClient = {
-    ready: new Promise<Device>((resolve, reject) => {
+    ready: new Promise<void>((resolve, reject) => {
       resolveReady = resolve;
       rejectReady = reject;
     }),
@@ -85,7 +83,7 @@ export const createAsrClient = (inputs: {
         onProgress(response.loadedBytes, response.totalBytes);
         break;
       case "ready":
-        resolveReady(response.device);
+        resolveReady();
         break;
       case "init-error":
         die(new SpeechEngineLoadError(response.message));

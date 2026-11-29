@@ -64,10 +64,10 @@ afterEach(() => {
 });
 
 describe("handleWorkerMessage", () => {
-  it("loads the model on the requested device from the backend and reports ready on it", async () => {
+  it("loads the model on the requested device from the backend and reports ready", async () => {
     await handleWorkerMessage(INIT, post);
 
-    expect(posted).toEqual([{ type: "ready", device: "wasm" }]);
+    expect(posted).toEqual([{ type: "ready" }]);
     expect(h.pipelineMock).toHaveBeenCalledWith("automatic-speech-recognition", "onnx-community/moonshine-base-ONNX", {
       dtype: INIT.dtype,
       device: INIT.device,
@@ -107,7 +107,7 @@ describe("handleWorkerMessage", () => {
       { type: "progress", loadedBytes: 10, totalBytes: 100 },
       { type: "progress", loadedBytes: 60, totalBytes: 400 },
       { type: "progress", loadedBytes: 150, totalBytes: 400 },
-      { type: "ready", device: "wasm" },
+      { type: "ready" },
     ]);
   });
 
@@ -125,24 +125,13 @@ describe("handleWorkerMessage", () => {
     expect(globalThis.fetch).toBe(baseFetch);
   });
 
-  it("falls back to wasm/q8 when the requested device fails to load", async () => {
+  it("reports a failed load on WebGPU rather than loading other weights, which the page downloads first", async () => {
     h.pipelineMock.mockRejectedValueOnce(new Error("webgpu load failed"));
 
     await handleWorkerMessage({ ...INIT, device: "webgpu", dtype: "fp32" }, post);
 
-    expect(posted).toEqual([{ type: "ready", device: "wasm" }]);
-    expect(h.pipelineMock).toHaveBeenNthCalledWith(
-      1,
-      "automatic-speech-recognition",
-      "onnx-community/moonshine-base-ONNX",
-      expect.objectContaining({ dtype: "fp32", device: "webgpu" }),
-    );
-    expect(h.pipelineMock).toHaveBeenNthCalledWith(
-      2,
-      "automatic-speech-recognition",
-      "onnx-community/moonshine-base-ONNX",
-      expect.objectContaining({ dtype: "q8", device: "wasm" }),
-    );
+    expect(posted).toEqual([{ type: "init-error", message: "webgpu load failed" }]);
+    expect(h.pipelineMock).toHaveBeenCalledTimes(1);
   });
 
   it("reports init-error when the pipeline fails to load", async () => {

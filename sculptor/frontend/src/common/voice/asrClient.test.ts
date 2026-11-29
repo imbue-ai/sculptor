@@ -57,9 +57,9 @@ describe("createAsrClient", () => {
     const { client, worker } = makeClient();
 
     expect(worker.postMessage).toHaveBeenCalledWith({ type: "init", ...CONFIG });
-    worker.emit({ type: "ready", device: "wasm" });
+    worker.emit({ type: "ready" });
 
-    await expect(client.ready).resolves.toBe("wasm");
+    await expect(client.ready).resolves.toBeUndefined();
     expect(client.isDead).toBe(false);
   });
 
@@ -74,7 +74,7 @@ describe("createAsrClient", () => {
 
   it("transfers audio buffers and resolves the matching result", async () => {
     const { client, worker } = makeClient();
-    worker.emit({ type: "ready", device: "wasm" });
+    worker.emit({ type: "ready" });
 
     const request = client.transcribe(new Float32Array([1, 2, 3]));
 
@@ -91,7 +91,7 @@ describe("createAsrClient", () => {
 
   it("rejects the matching request on a transcribe error without dying", async () => {
     const { client, worker } = makeClient();
-    worker.emit({ type: "ready", device: "wasm" });
+    worker.emit({ type: "ready" });
 
     const request = client.transcribe(new Float32Array(4));
     const [message] = worker.postMessage.mock.calls[1] as [{ id: number }];
@@ -115,7 +115,7 @@ describe("createAsrClient", () => {
 
   it("says when it dies, with why", async () => {
     const { client, worker } = makeClient();
-    worker.emit({ type: "ready", device: "wasm" });
+    worker.emit({ type: "ready" });
     await client.ready;
 
     worker.onerror?.({ message: "GPU process crashed" });
@@ -125,7 +125,7 @@ describe("createAsrClient", () => {
 
   it("dies on a worker crash: pending requests reject and later ones refuse", async () => {
     const { client, worker } = makeClient();
-    worker.emit({ type: "ready", device: "wasm" });
+    worker.emit({ type: "ready" });
     await client.ready;
 
     const pending = client.transcribe(new Float32Array(4));

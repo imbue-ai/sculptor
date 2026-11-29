@@ -1,7 +1,7 @@
 /**
- * The speech engines dictation runs, and which one each kind of device gets. The backend downloads, verifies and
- * serves every engine's pinned files (`sculptor/services/voice_models.py`, under each engine's `modelId`); this
- * registry only says how to run them.
+ * The speech engines dictation runs, and which one each kind of device gets. The backend pins each engine's files
+ * per device (`sculptor/services/voice_models.py`, under each engine's `modelId`), and downloads, verifies and
+ * serves only those of the engine and device a page asks for; this registry only says how to run them.
  *
  * A desktop dictates with Moonshine Base, on WebGPU at full precision where the machine has an adapter, else on
  * WebAssembly's quantized weights. A touch device (a phone or tablet) dictates with Moonshine Tiny on WebAssembly:

@@ -4,8 +4,8 @@
  * audio context, and releasing it lets both go, so the system's microphone light goes out the moment dictation
  * stops.
  *
- * The Silero weights come from the backend's voice-models bundle; the worklet and the ONNX Runtime it runs on are
- * code that ships with the app.
+ * The Silero weights come from the backend, which downloads them with the first voice model a device needs; the
+ * worklet and the ONNX Runtime it runs on are code that ships with the app.
  */
 
 import type { MicVAD, RealTimeVADOptions } from "@ricky0123/vad-web";

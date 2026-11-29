@@ -1,4 +1,4 @@
-/** The backend could not download the voice-models bundle; the message is its reason. */
+/** The backend could not download a voice model's files; the message is its reason. */
 export class SpeechModelDownloadError extends Error {
   constructor(message: string) {
     super(message);
