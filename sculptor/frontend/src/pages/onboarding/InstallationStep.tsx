@@ -229,8 +229,7 @@ export const InstallationStep = ({ onComplete, isLoading, error }: InstallationS
             return;
           }
 
-          // A PATH-fallback pi reports installed before the download finishes,
-          // so completion is the managed copy becoming the active binary.
+          // Completion is the managed copy becoming the active binary.
           if (newDeps?.pi?.source === "MANAGED" && !newDeps?.pi?.installProgress) {
             stopPiPolling();
             setIsPiInstalling(false);
@@ -485,14 +484,13 @@ export const InstallationStep = ({ onComplete, isLoading, error }: InstallationS
         : undefined;
 
   // The backend install error is process-lifetime; ignore it once the managed
-  // copy is the healthy active binary (a healthy PATH-fallback pi must not hide
-  // a failed managed download the user asked for).
+  // copy is the healthy active binary.
   const piInfo = dependencies?.pi;
   const isPiManagedHealthy = piInfo?.source === "MANAGED" && piInfo.isVersionInRange !== false;
   const backendPiInstallError = isPiManagedHealthy ? null : (piInfo?.installError ?? null);
   const piStatus = derivePiStatus(piInfo, isPiInstalling, piInstallError ?? backendPiInstallError);
-  // A detected system-PATH pi is shown and used as-is; the expanded details
-  // still offer the managed, version-pinned download as an explicit opt-in.
+  // A custom pi is shown and used as-is; the expanded details still offer the
+  // managed, version-pinned download as an explicit opt-in.
   const piModeControls =
     piInfo?.installed && piInfo.source === "EXTERNAL" && !isPiInstalling
       ? [{ label: "Install managed pi", mode: "MANAGED" }]
@@ -586,8 +584,8 @@ export const InstallationStep = ({ onComplete, isLoading, error }: InstallationS
           </Flex>
         )}
 
-        {/* pi, Sculptor's optional second harness. A pi already on the PATH is
-            used as-is; Install downloads Sculptor's managed, version-pinned copy. */}
+        {/* pi, Sculptor's optional second harness. Install downloads Sculptor's
+            managed, version-pinned copy; a custom pi is used as-is. */}
         <Flex direction="column" gap="1">
           <Text size="1" color="gray">
             For the{" "}

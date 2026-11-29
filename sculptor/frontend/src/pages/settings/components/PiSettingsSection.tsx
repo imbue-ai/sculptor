@@ -80,12 +80,14 @@ export const PiSettingsSection = ({ onSettingChange }: PiSettingsSectionProps): 
     "pinned version automatically. A self-installed pi must match the pinned version" +
     (pinnedVersion ? ` (${pinnedVersion})` : "") +
     " exactly, or Sculptor will refuse to run it.";
+  const isManagedPiMissing =
+    displayMode === "MANAGED" && !isModeSettling && !isInstalling && !installProgress && pi?.installed === false;
 
   return (
     <SettingsSectionLayout>
       <SettingRow
         title="Binary Source"
-        description="How Sculptor locates the pi binary. Managed prefers Sculptor's downloaded, version-pinned copy, falling back to a pi on your PATH until one is installed."
+        description="How Sculptor locates the pi binary. Managed uses Sculptor's downloaded, version-pinned copy, and pi is not installed until you install it. Custom uses a pi you name."
       >
         <Flex align="center" gap="2">
           <Select.Root value={displayMode} onValueChange={handleModeChange}>
@@ -103,7 +105,17 @@ export const PiSettingsSection = ({ onSettingChange }: PiSettingsSectionProps): 
         </Flex>
       </SettingRow>
 
-      <SettingRow title="Status" description="Whether the configured pi binary is installed and at the pinned version.">
+      <SettingRow
+        title="Status"
+        description="Whether the configured pi binary is installed and at the pinned version."
+        footer={
+          isManagedPiMissing && (
+            <Text size="2" color="gray">
+              Install the managed copy below, or switch Binary Source to Custom and set the path to your own pi.
+            </Text>
+          )
+        }
+      >
         <Flex align="center" gap="2" data-testid={ElementIds.PI_STATUS}>
           {dependenciesStatus === null || isModeSettling ? (
             <Spinner size="1" />

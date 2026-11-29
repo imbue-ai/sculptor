@@ -52,8 +52,8 @@ def recording_git_and_jj(
 ) -> Iterator[RecordingBinaries]:
     """Git and jj that record their runs as the only tools on PATH, in a fresh Sculptor folder.
 
-    The user config resolves Claude and pi to nothing, and jj to the one on PATH, so
-    computing the dependency status runs only these two.
+    The user config resolves Claude and pi to nothing, and jj to the recording wrapper
+    as a custom path, so computing the dependency status runs only these two.
     """
     real_git = shutil.which("git")
     assert real_git is not None
@@ -61,7 +61,7 @@ def recording_git_and_jj(
     bin_dir.mkdir()
     recording = RecordingBinaries(bin_dir=bin_dir, log_path=tmp_path / "recorded_runs.log")
     recording.add("git", Path(real_git))
-    recording.add("jj", jj_binary.path)
+    recording_jj = recording.add("jj", jj_binary.path)
     monkeypatch.setenv("PATH", str(bin_dir))
     monkeypatch.setenv(SCULPTOR_FOLDER_OVERRIDE_ENV_FLAG, str(tmp_path / "recording_sculptor_folder"))
     get_sculptor_folder.cache_clear()
@@ -71,7 +71,7 @@ def recording_git_and_jj(
             user_id=uuid4().hex,
             organization_id=uuid4().hex,
             instance_id=uuid4().hex,
-            dependency_paths=DependencyPaths(claude="CUSTOM", pi="CUSTOM", jj="MANAGED"),
+            dependency_paths=DependencyPaths(claude="CUSTOM", pi="CUSTOM", jj=str(recording_jj)),
         )
     )
     yield recording

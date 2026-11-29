@@ -1105,7 +1105,6 @@ Where the code differs from sections D1 to D12, and why:
   resolving `sculptor <path>`) calls `probe_jj_readiness()`, which always
   runs jj, so a stale "available" cannot let a write through.
 - **Decision 20 is not built yet (2026-11-23).** As built:
-  - A Managed jj with no download falls back to a `jj` on PATH.
   - jj-bin is on PATH only in jj workspaces.
   - A workspace terminal the user opens runs whatever the profile puts first,
     and an out-of-range jj there is the `SHADOWED` blocker described below.

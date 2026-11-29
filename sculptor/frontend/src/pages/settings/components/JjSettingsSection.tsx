@@ -81,13 +81,7 @@ const JjRepositoriesRow = ({
   </SettingRow>
 );
 
-const describeJjSource = (jj: DependencyInfo): string => {
-  if (jj.source === "MANAGED") {
-    return "Managed";
-  }
-  // Managed mode runs a jj on PATH while no managed copy is installed.
-  return jj.mode === "MANAGED" ? "On your PATH, until the managed copy is installed" : "External binary";
-};
+const describeJjSource = (jj: DependencyInfo): string => (jj.source === "MANAGED" ? "Managed" : "External binary");
 
 type JjSettingsSectionProps = {
   onSettingChange: (field: UserConfigField, value: unknown) => Promise<void>;
@@ -209,7 +203,7 @@ export const JjSettingsSection = ({ onSettingChange }: JjSettingsSectionProps): 
 
       <SettingRow
         title="Binary Source"
-        description="How Sculptor locates jj. Managed prefers Sculptor's downloaded, version-pinned copy, falling back to a jj on your PATH until one is installed."
+        description="How Sculptor locates jj. Managed uses Sculptor's downloaded, version-pinned copy, and jj is not installed until you install it. Custom uses a jj you name."
       >
         <Flex align="center" gap="2">
           <Select.Root value={displayMode} onValueChange={handleModeChange}>

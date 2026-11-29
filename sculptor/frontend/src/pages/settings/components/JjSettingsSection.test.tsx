@@ -155,9 +155,22 @@ describe("JjSettingsSection", () => {
   });
 
   describe("the status of the jj Sculptor runs", () => {
+    it("shows a Managed jj with no managed copy as not installed, and offers the install and Custom", async () => {
+      const withoutManagedJj = { ...NOT_INSTALLED, jj: makeInfo({ installed: false, mode: "MANAGED" }) };
+      store.set(dependenciesStatusAtom, withoutManagedJj);
+      mockGetDependenciesStatus.mockResolvedValue({ data: withoutManagedJj });
+      renderSection();
+      await act(async () => {});
+
+      expect(screen.getByTestId(ElementIds.JJ_STATUS)).toHaveTextContent("Not installed");
+      expect(screen.getByTestId(ElementIds.JJ_INSTALL_BUTTON)).toHaveTextContent("Install jj");
+      expect(screen.getByTestId(ElementIds.JJ_AVAILABILITY)).toHaveTextContent(
+        "Install the managed copy below, or switch Binary Source to Custom and set the path to your own jj.",
+      );
+    });
+
     it.each([
       { mode: "MANAGED", source: "MANAGED", status: "v0.47.1 — Managed" },
-      { mode: "MANAGED", source: "EXTERNAL", status: "v0.47.1 — On your PATH, until the managed copy is installed" },
       { mode: "CUSTOM", source: "EXTERNAL", status: "v0.47.1 — External binary" },
     ] as const)("reads $status for a $source jj in $mode mode", async ({ mode, source, status }) => {
       const withJj = {

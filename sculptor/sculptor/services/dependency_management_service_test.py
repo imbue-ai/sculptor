@@ -229,6 +229,22 @@ class TestResolveClaudePath:
         assert result is None
 
     @patch("sculptor.services.dependency_management_service.get_user_config_instance")
+    @patch("sculptor.services.dependency_management_service.get_internal_folder")
+    @patch("shutil.which", return_value="/usr/bin/claude")
+    def test_managed_mode_no_installed_versions_ignores_a_claude_on_path(
+        self, mock_which: MagicMock, mock_folder: MagicMock, mock_config: MagicMock, tmp_path: Path
+    ) -> None:
+        mock_folder.return_value = tmp_path
+        mock_config.return_value = _make_user_config(claude_binary_mode="MANAGED")
+
+        with ConcurrencyGroup(name="test") as cg:
+            service = DependencyManagementService(concurrency_group=cg)
+            result = service.resolve_binary_path(Dependency.CLAUDE)
+
+        assert result is None
+        mock_which.assert_not_called()
+
+    @patch("sculptor.services.dependency_management_service.get_user_config_instance")
     @patch("shutil.which", return_value="/usr/bin/claude")
     def test_custom_mode_bare_name(self, mock_which: MagicMock, mock_config: MagicMock) -> None:
         """CUSTOM mode with a bare command name resolves via PATH."""
@@ -1922,24 +1938,7 @@ class TestResolvePiPath:
     @patch("sculptor.services.dependency_management_service.get_user_config_instance")
     @patch("sculptor.services.dependency_management_service.get_internal_folder")
     @patch("shutil.which", return_value="/usr/local/bin/pi")
-    def test_managed_mode_with_no_install_falls_back_to_path(
-        self, mock_which: MagicMock, mock_folder: MagicMock, mock_config: MagicMock, tmp_path: Path
-    ) -> None:
-        """MANAGED with no downloaded copy falls back to a pi on the system PATH."""
-        mock_folder.return_value = tmp_path
-        mock_config.return_value = _make_user_config_with_pi("MANAGED")
-
-        with ConcurrencyGroup(name="test") as cg:
-            service = DependencyManagementService(concurrency_group=cg)
-            result = service.resolve_binary_path(Dependency.PI)
-
-        assert result == "/usr/local/bin/pi"
-        mock_which.assert_called_once_with("pi")
-
-    @patch("sculptor.services.dependency_management_service.get_user_config_instance")
-    @patch("sculptor.services.dependency_management_service.get_internal_folder")
-    @patch("shutil.which", return_value=None)
-    def test_managed_mode_with_no_install_and_no_path_pi_returns_none(
+    def test_managed_mode_with_no_install_ignores_a_pi_on_path(
         self, mock_which: MagicMock, mock_folder: MagicMock, mock_config: MagicMock, tmp_path: Path
     ) -> None:
         mock_folder.return_value = tmp_path
@@ -1950,6 +1949,7 @@ class TestResolvePiPath:
             result = service.resolve_binary_path(Dependency.PI)
 
         assert result is None
+        mock_which.assert_not_called()
 
 
 class TestPiVersionRange:
@@ -2083,10 +2083,9 @@ class TestPiGetStatus:
     @patch("shutil.which", return_value="/usr/local/bin/pi")
     @patch("sculptor.services.dependency_management_service.get_user_config_instance")
     @patch("sculptor.services.dependency_management_service.get_internal_folder")
-    def test_status_reports_external_source_for_path_fallback(
+    def test_status_reports_managed_pi_with_no_download_as_not_installed_while_a_pi_is_on_path(
         self, mock_folder: MagicMock, mock_config: MagicMock, mock_which: MagicMock, tmp_path: Path
     ) -> None:
-        """MANAGED with no downloaded copy resolves a PATH pi and reports it as EXTERNAL."""
         mock_folder.return_value = tmp_path
         mock_config.return_value = _make_user_config_with_pi("MANAGED")
 
@@ -2099,9 +2098,10 @@ class TestPiGetStatus:
         service = DependencyManagementService.model_construct(concurrency_group=mock_cg)
         status = service.get_status()
 
-        assert status.pi.installed is True
-        assert status.pi.path == "/usr/local/bin/pi"
-        assert status.pi.source == BinarySource.EXTERNAL
+        assert status.pi.installed is False
+        assert status.pi.path is None
+        assert status.pi.mode == BinaryMode.MANAGED
+        assert status.pi.source is None
         assert status.pi.managed_version is None
 
     @patch("shutil.which", return_value=None)

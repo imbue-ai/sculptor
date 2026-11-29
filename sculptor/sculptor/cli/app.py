@@ -85,8 +85,8 @@ def _resolve_project_in_jj_workspace(project: Path | None) -> Path | None:
     """Resolve a project directory inside a jj workspace to its repository, or reject it, while parsing arguments.
 
     This runs before the server starts and before the user config is loaded,
-    so jj is the managed copy or the one on PATH, and a custom jj path set in
-    the user config is ignored here.
+    so jj is the managed copy, and a custom jj path set in the user config is
+    ignored here.
     """
     if project is None:
         return None

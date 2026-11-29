@@ -165,12 +165,6 @@ test the pinned version. Before the tool ships:
 These gaps were found while writing this decision. The list is not
 exhaustive; a review of the codebase against this decision follows it.
 
-- **Managed pi and jj fall back to a copy on PATH** when no managed copy has
-  been downloaded. See `_resolve_optional_tool_path` in
-  `sculptor/sculptor/services/dependency_management_service.py`, and the
-  `DependencyPaths` docstring in `sculptor/sculptor/config/user_config.py`.
-  Managed Claude Code already never falls back. Removing the fallback must
-  not switch existing users to Custom (rule 3).
 - **A workspace terminal the user opens runs whatever their profile puts
   first.**
   - For jj, an out-of-range copy found there is the `SHADOWED` readiness

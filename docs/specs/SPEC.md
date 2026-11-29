@@ -844,7 +844,8 @@ when none of those holds. The repository's jj switches, the colocation dialog an
 start give the same reason sentence; the Add Workspace form says only that jj is unavailable.
 Sculptor accepts the pinned jj release or any later 0.x release; it can download and manage a pinned
 copy — first only when you click **Install jj**, then replacing it at startup if it is broken or out of
-range — or use a jj on your `PATH` or at a custom path. When the login shell runs a different jj, the
+range — or use a jj you name by path or command (Custom). While jj is Managed and that copy is not
+installed, jj is not installed, whatever jj is on your `PATH`. When the login shell runs a different jj, the
 section lists it as **jj in your terminal**, since workspace terminals run it while
 agents run Sculptor's. When jj has no author identity, the section offers a form, prefilled from your
 global git identity, that writes `user.name` and `user.email` to your jj user config. A **Re-check**
