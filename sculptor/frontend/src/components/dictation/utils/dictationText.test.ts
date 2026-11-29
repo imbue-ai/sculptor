@@ -4,7 +4,6 @@ import {
   dictationAriaLabel,
   dictationProgressPercent,
   dictationTooltip,
-  formatDownloadSize,
   loadingLabelTooltip,
 } from "./dictationText.ts";
 
@@ -35,7 +34,7 @@ describe("dictationTooltip", () => {
         shortcut: SHORTCUT,
         download: { totalBytes: 67_000_000 },
       }),
-    ).toBe("Downloading speech model, 44% of 64 MB");
+    ).toBe("Downloading speech model, 44% of 67 MB");
     expect(
       dictationTooltip({
         state: "loading",
@@ -57,7 +56,7 @@ describe("dictationTooltip", () => {
         shortcut: SHORTCUT,
         download: { totalBytes: 250_000_000 },
       }),
-    ).toBe("Dictate after a one-time 238 MB download (⌘⇧K)");
+    ).toBe("Dictate after a one-time 250 MB download (⌘⇧K)");
     expect(
       dictationTooltip({
         state: "load-needed",
@@ -100,17 +99,11 @@ describe("dictationAriaLabel", () => {
   });
 });
 
-describe("dictationProgressPercent and formatDownloadSize", () => {
+describe("dictationProgressPercent", () => {
   it("rounds down to whole percents, capped at 100, and reads an unsized download as none", () => {
     expect(dictationProgressPercent({ phase: "download", loadedBytes: 1, totalBytes: 3 })).toBe(33);
     expect(dictationProgressPercent({ phase: "download", loadedBytes: 5, totalBytes: 4 })).toBe(100);
     expect(dictationProgressPercent({ phase: "download", loadedBytes: 5, totalBytes: 0 })).toBe(0);
     expect(dictationProgressPercent(undefined)).toBe(0);
-  });
-
-  it("writes sizes in binary units, to one decimal under ten", () => {
-    expect(formatDownloadSize(512)).toBe("512 B");
-    expect(formatDownloadSize(5 * 1024 * 1024 + 300 * 1024)).toBe("5.3 MB");
-    expect(formatDownloadSize(348 * 1024 * 1024)).toBe("348 MB");
   });
 });

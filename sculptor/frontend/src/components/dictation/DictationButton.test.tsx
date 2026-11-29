@@ -129,7 +129,7 @@ describe("DictationButton", () => {
     const { mic, props, unmount } = renderButton({ state: "load-needed", download: { totalBytes: 250_000_000 } });
     expect(mic.querySelector("[data-dictation-glyph]")?.hasAttribute("data-faint")).toBe(true);
     expect(mic.querySelector("[data-dictation-badge] svg")).not.toBeNull();
-    expect(mic.dataset.tooltip).toBe("Dictate after a one-time 238 MB download (⌘⇧K)");
+    expect(mic.dataset.tooltip).toBe("Dictate after a one-time 250 MB download (⌘⇧K)");
     act(() => mic.click());
     expect(props.onPress).toHaveBeenCalledTimes(1);
     unmount();
