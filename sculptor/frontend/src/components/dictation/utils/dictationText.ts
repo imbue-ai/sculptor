@@ -1,4 +1,5 @@
 import type { DictationButtonState } from "~/common/hooks/useDictation.ts";
+import { formatByteSize } from "~/common/utils/formatByteSize.ts";
 import type { SpeechModelProgress } from "~/common/voice/speechModel.ts";
 
 export type { DictationButtonState } from "~/common/hooks/useDictation.ts";
@@ -13,21 +14,6 @@ export type DictationDownload = {
 export const dictationProgressPercent = (progress: SpeechModelProgress | undefined): number => {
   if (progress === undefined || progress.totalBytes <= 0) return 0;
   return Math.min(100, Math.floor((100 * progress.loadedBytes) / progress.totalBytes));
-};
-
-const SIZE_UNITS = ["KB", "MB", "GB", "TB"] as const;
-
-/** A byte count in binary units, to one decimal place under ten. */
-export const formatDownloadSize = (bytes: number): string => {
-  if (bytes < 1024) return `${bytes} B`;
-  let size = bytes / 1024;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < SIZE_UNITS.length - 1) {
-    size = size / 1024;
-    unitIndex += 1;
-  }
-  const rounded = size >= 10 ? Math.round(size) : Math.round(size * 10) / 10;
-  return `${rounded} ${SIZE_UNITS[unitIndex]}`;
 };
 
 const withShortcut = (text: string, shortcut: string | undefined): string =>
@@ -46,7 +32,7 @@ const loadingTooltip = (inputs: {
   const what = isDownloading(inputs) ? "Downloading speech model" : "Loading speech model";
   const { progress } = inputs;
   if (progress === undefined || progress.totalBytes <= 0) return what;
-  return `${what}, ${dictationProgressPercent(progress)}% of ${formatDownloadSize(progress.totalBytes)}`;
+  return `${what}, ${dictationProgressPercent(progress)}% of ${formatByteSize(progress.totalBytes)}`;
 };
 
 export const dictationTooltip = (inputs: {
@@ -61,7 +47,7 @@ export const dictationTooltip = (inputs: {
       if (download === undefined) return withShortcut("Dictate once the speech model has loaded", shortcut);
       return download.totalBytes === undefined || download.totalBytes <= 0
         ? withShortcut("Dictate after a one-time download", shortcut)
-        : withShortcut(`Dictate after a one-time ${formatDownloadSize(download.totalBytes)} download`, shortcut);
+        : withShortcut(`Dictate after a one-time ${formatByteSize(download.totalBytes)} download`, shortcut);
     case "loading":
       return loadingTooltip(inputs);
     case "ready":
