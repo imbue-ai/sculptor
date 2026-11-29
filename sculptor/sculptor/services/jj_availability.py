@@ -17,7 +17,6 @@ from sculptor.web.data_types import JjNoIdentity
 from sculptor.web.data_types import JjNotInstalled
 from sculptor.web.data_types import JjNotRunnable
 from sculptor.web.data_types import JjReadiness
-from sculptor.web.data_types import JjShadowed
 from sculptor.web.data_types import JjUnsupportedGit
 from sculptor.web.data_types import JjUnsupportedVersion
 
@@ -55,26 +54,18 @@ def describe_jj_unavailability(readiness: JjReadiness) -> str | None:
             )
         case JjNoIdentity():
             return "jj has no author identity: set its user.name and user.email on the Jujutsu settings page"
-        case JjShadowed(path=path, version=version):
-            return (
-                f"your login shell runs jj {version or '(unknown version)'} at {path}, but Sculptor needs"
-                + f" jj {JJ_PINNED_VERSION} or a newer compatible version, because the repository is shared"
-                + " with the jj you run yourself: upgrade or remove that jj, or stop your shell profile putting its"
-                + " directory first on PATH"
-            )
         case _ as unreachable:
             assert_never(unreachable)
 
 
-def can_jj_read(readiness: JjReadiness) -> TypeIs[JjAvailable | JjUnsupportedGit | JjNoIdentity | JjShadowed]:
+def can_jj_read(readiness: JjReadiness) -> TypeIs[JjAvailable | JjUnsupportedGit | JjNoIdentity]:
     """Whether Sculptor's jj can still read a repository while `readiness` holds.
 
-    Reading needs no author identity and runs no git, and Sculptor reads with its
-    own jj, whichever jj the user's shell runs. Anything that writes, or launches
-    a process that may, needs `require_jj_available` instead.
+    Reading needs no author identity and runs no git. Anything that writes, or
+    launches a process that may, needs `require_jj_available` instead.
     """
     match readiness:
-        case JjAvailable() | JjUnsupportedGit() | JjNoIdentity() | JjShadowed():
+        case JjAvailable() | JjUnsupportedGit() | JjNoIdentity():
             return True
         case JjNotInstalled() | JjNotRunnable() | JjUnsupportedVersion():
             return False

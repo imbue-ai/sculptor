@@ -629,6 +629,11 @@ environment (a structured `JjUnavailableError` shown in the agent panel).
 Existing jj workspaces get a banner when it turns false; nothing destructive
 happens.
 
+**The user's own jj** (decision 20) is not part of JJ_AVAILABLE. When the user's
+login shell runs a jj older than Sculptor's, the Jujutsu page warns, and so does
+the colocation dialog before colocating. The warning names that jj's path and
+version and the version Sculptor runs, and blocks nothing.
+
 **Identity** (decision 8). When jj has no identity, the Jujutsu settings page shows
 a form prefilled from `git config --global user.name` and `user.email`;
 submitting runs `jj config set --user` for both and pushes fresh status.
@@ -1119,19 +1124,17 @@ Where the code differs from sections D1 to D12, and why:
     unreadable to Sculptor's jj.
 
   Each is to be brought in line with decision 20.
-- **Readiness has seven outcomes, not five (D7).** Beyond not installed, not
-  runnable, unsupported version and no identity: `SHADOWED`, when the jj the
-  user's login shell runs is out of range, because the repository is shared
-  with it and a jj that old cannot read what Sculptor's writes; and
-  `UNSUPPORTED_GIT`, when the git jj would run for fetch and push is older
-  than jj accepts. `SHADOWED` is reported only when every other check
-  passes. The login-shell probe runs the user's whole profile, so it runs at
-  the first status, on a re-check and when Sculptor's jj moves, never on the
-  timer; the shell writes its PATH to a file, because a profile can print to
-  stdout. An in-range jj in the login shell is recorded and shown on the
-  Jujutsu page, and blocks nothing. The git check uses the PATH agents get;
-  the setup command and workspace terminals run the login profile, which can
-  put another git first.
+- **Readiness has six outcomes, not five (D7).** Beyond not installed, not
+  runnable, unsupported version and no identity: `UNSUPPORTED_GIT`, when the
+  git jj would run for fetch and push is older than jj accepts. The git check
+  uses the PATH agents get; the setup command and workspace terminals run the
+  login profile, which can put another git first.
+- **The login-shell probe (D7).** It asks which jj the user's login shell runs
+  only while jj is otherwise available. It runs the user's whole profile, so
+  it runs at the first status, on a re-check and when Sculptor's jj moves,
+  never on the timer; the shell writes its PATH to a file, because a profile
+  can print to stdout. A jj there other than Sculptor's is shown on the
+  Jujutsu page, and the warning for an older one blocks nothing.
 - **Which jj each launch form runs (D6), observed, not assumed.** Claude and
   pi chat agents run Sculptor's jj whatever the login profile does (Claude's
   shell snapshot restores its own PATH; pi runs `bash -c` with no startup
@@ -1142,10 +1145,10 @@ Where the code differs from sections D1 to D12, and why:
   `jj-bin` link made at that start.
 - **The poller rests only when jj cannot read (D4).** One rule in
   `services/jj_availability.py`, `can_jj_read`, says whether Sculptor's jj
-  can still read a repository; a missing identity, a shadowed jj and an old
-  git do not stop reading, so workspace state keeps refreshing under those.
-  The poller runs no readiness check itself: it reads the readiness the
-  dependency service last published.
+  can still read a repository; a missing identity and an old git do not stop
+  reading, so workspace state keeps refreshing under those. The poller runs no
+  readiness check itself: it reads the readiness the dependency service last
+  published.
 - **Revisions are served while the working copy is stale (D3).** The history
   read falls back to the revisions as last recorded, without snapshotting, so
   the panel still lists them under the banner.

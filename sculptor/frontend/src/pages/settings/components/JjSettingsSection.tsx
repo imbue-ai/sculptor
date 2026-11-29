@@ -25,6 +25,7 @@ import { useManagedDependency } from "../hooks/useManagedDependency";
 import { JjAvailabilityCallout } from "./JjAvailabilityCallout.tsx";
 import { JjIdentityRow } from "./JjIdentityRow.tsx";
 import { JjPromptSettingRow } from "./JjPromptSettingRow.tsx";
+import { OlderTerminalJjWarning } from "./OlderTerminalJjWarning.tsx";
 import { SettingRow } from "./SettingRow.tsx";
 import { SettingsSectionLayout } from "./SettingsSection.tsx";
 
@@ -188,6 +189,7 @@ export const JjSettingsSection = ({ onSettingChange }: JjSettingsSectionProps): 
             minimumVersion={minimumVersion ?? "—"}
           />
         )}
+        <OlderTerminalJjWarning />
         <Flex>
           <Button
             variant="soft"
@@ -314,7 +316,7 @@ export const JjSettingsSection = ({ onSettingChange }: JjSettingsSectionProps): 
       {loginShellJj && (
         <SettingRow
           title="jj in your terminal"
-          description="Your shell profile puts another jj first on PATH, so workspace terminals run it, while agents run the jj above."
+          description="Your shell profile puts another jj first on PATH, so the terminals you open yourself run it."
         >
           <Text size="2" style={{ wordBreak: "break-all" }}>
             {loginShellJj.version === null

@@ -55,8 +55,7 @@ from sculptor.services.workspace_service.vcs.data_types import AgentVcsEnvironme
 from sculptor.testing.jj_launch_environment import JjLaunchEnvironment
 from sculptor.testing.jj_launch_environment import jj_environment_nested_in_git_repository  # noqa: F401
 from sculptor.testing.sculptor_folder import isolated_sculptor_folder  # noqa: F401
-from sculptor.web.data_types import JjBlocker
-from sculptor.web.data_types import JjShadowed
+from sculptor.web.data_types import LoginShellJj
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX-only")
 
@@ -438,4 +437,4 @@ def test_readiness_names_the_other_jj_a_jj_workspace_terminal_runs_when_the_logi
     assert has_finished.is_set(), terminal_output
     # A shell integration can print escape sequences on the same line as a command's output.
     assert str(other_jj) in terminal_output
-    assert status.jj_readiness == JjShadowed(blocker=JjBlocker.SHADOWED, path=str(other_jj), version="0.28.2")
+    assert status.login_shell_jj == LoginShellJj(path=str(other_jj), version="0.28.2", is_older_than_sculptors_jj=True)

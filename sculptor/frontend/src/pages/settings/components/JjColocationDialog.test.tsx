@@ -6,8 +6,9 @@ import type { ReactElement } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { JjColocationPreflight } from "~/api";
+import type { DependenciesStatus, JjColocationPreflight } from "~/api";
 import { ElementIds } from "~/api";
+import { dependenciesStatusAtom } from "~/common/state/atoms/dependenciesStatus";
 import { queryClient } from "~/common/state/queryClient.ts";
 import { HTTPException } from "~/common/utils/errors.ts";
 
@@ -28,6 +29,17 @@ const CLEAN_PREFLIGHT: JjColocationPreflight = {
   hasUncommittedChanges: false,
   jjUnavailableReason: null,
 };
+
+const statusWithLoginShellJj = (loginShellJj: DependenciesStatus["loginShellJj"]): DependenciesStatus => ({
+  git: { installed: true },
+  claude: { installed: true },
+  pi: { installed: false },
+  gh: { installed: false },
+  jj: { installed: true, isVersionInRange: true, mode: "MANAGED", source: "MANAGED", version: "0.47.1" },
+  jjReadiness: { blocker: null, identity: { name: "Ada", email: "ada@example.com" } },
+  loginShellJj,
+  voiceModels: { installed: false },
+});
 
 const onClose = vi.fn();
 const onConfirm = vi.fn();
@@ -68,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  store.set(dependenciesStatusAtom, null);
   queryClient.clear();
   vi.clearAllMocks();
 });
@@ -163,6 +176,31 @@ describe("JjColocationDialog", () => {
     expect(screen.getByText(/sparse checkout/i)).toBeInTheDocument();
     expect(screen.getByText(/uncommitted changes become jj's working-copy commit/i)).toBeInTheDocument();
     expect(getConfirm()).toBeEnabled();
+  });
+
+  it("warns, naming both versions, that the jj in the terminal is older than Sculptor's, without blocking", async () => {
+    store.set(
+      dependenciesStatusAtom,
+      statusWithLoginShellJj({ path: "/home/dev/.cargo/bin/jj", version: "0.28.2", isOlderThanSculptorsJj: true }),
+    );
+    renderDialog();
+    await waitFor(() => expect(getConfirm()).toBeEnabled());
+
+    const warning = screen.getByTestId(ElementIds.JJ_OLDER_TERMINAL_JJ_WARNING).textContent ?? "";
+    expect(warning).toContain("/home/dev/.cargo/bin/jj reports jj 0.28.2");
+    expect(warning).toContain("Sculptor runs jj 0.47.1");
+    expect(warning).toContain("0.47.1 or newer");
+  });
+
+  it("does not warn about a jj in the terminal that is not older than Sculptor's", async () => {
+    store.set(
+      dependenciesStatusAtom,
+      statusWithLoginShellJj({ path: "/opt/homebrew/bin/jj", version: "0.48.0", isOlderThanSculptorsJj: false }),
+    );
+    renderDialog();
+    await waitFor(() => expect(getConfirm()).toBeEnabled());
+
+    expect(screen.queryByTestId(ElementIds.JJ_OLDER_TERMINAL_JJ_WARNING)).not.toBeInTheDocument();
   });
 
   it("disables confirm when the pre-flight cannot be read", async () => {
