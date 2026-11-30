@@ -171,10 +171,9 @@ The reshoot list is deterministic. An image goes on it if ANY of these are true:
 1. **Headless xterm renders blank.** `xterm.js` uses `@xterm/addon-webgl` which produces a transparent canvas under headless Chromium. The manual-test harness must launch Chromium with `--disable-webgl --disable-webgl2` so xterm falls back to the canvas renderer. If the terminal screenshot is empty or garbled, check `sculptor/sculptor/testing/manual_test_harness.py` for those flags. Headed mode does NOT fix this on macOS.
 2. **Default viewport is too small for docs.** The harness defaults to 1400×900. For docs screenshots, launch the server with `--viewport-width 1920 --viewport-height 1200` — fixed-px UI chrome looks proportional rather than chunky.
 3. **Don't background the server with `run_in_background`.** The tool timeout kills it. Use `nohup … &` with a pidfile, per the `/auto-qa-changes` skill.
-4. **Onboarding modal blocks the home page on a fresh instance.** Dismiss it via its `ONBOARDING_*` testids before trying to reach workspaces.
-5. **The default demo repo is unusable.** The harness default `manual_test_repo` / `testing` branch produces a workspace banner reading `manual_test_repo › testing` and file names like `performance-log.txt` and `stuff.txt`. That makes Sculptor look like internal tooling in every docs screenshot. Section 4.3 is mandatory, not a fallback.
-6. **Never inspect PNGs from the main thread.** Every "does this screenshot show what I want?" check goes through a subagent: "Describe `/path/to/0012_get.png`, focusing on whether the Actions panel is open on the right edge and whether the Add Action dialog is visible."
-7. **The slash-command picker shows the local user's installed skills and commands.** Sculptor scans `~/.claude/skills/` *and* `~/.claude/commands/` on every picker open (see `discover_skills` in `sculptor/sculptor/web/skills.py`) — so whatever the person running the harness has installed leaks into the docs screenshot. If any image in the reshoot list shows the `/` picker open, rename both dirs out of the way and relaunch the harness before capturing:
+4. **The default demo repo is unusable.** The harness default `manual_test_repo` / `testing` branch produces a workspace banner reading `manual_test_repo › testing` and file names like `performance-log.txt` and `stuff.txt`. That makes Sculptor look like internal tooling in every docs screenshot. Section 4.3 is mandatory, not a fallback.
+5. **Never inspect PNGs from the main thread.** Every "does this screenshot show what I want?" check goes through a subagent: "Describe `/path/to/0012_get.png`, focusing on whether the Actions panel is open on the right edge and whether the Add Action dialog is visible."
+6. **The slash-command picker shows the local user's installed skills and commands.** Sculptor scans `~/.claude/skills/` *and* `~/.claude/commands/` on every picker open (see `discover_skills` in `sculptor/sculptor/web/skills.py`) — so whatever the person running the harness has installed leaks into the docs screenshot. If any image in the reshoot list shows the `/` picker open, rename both dirs out of the way and relaunch the harness before capturing:
     ```bash
     mv ~/.claude/skills ~/.claude/skills.docs-hidden 2>/dev/null || true
     mv ~/.claude/commands ~/.claude/commands.docs-hidden 2>/dev/null || true
@@ -201,7 +200,7 @@ echo $! > /tmp/manual-test-server.pid
 
 The `SCULPTOR_MANUAL_TEST_HIDE_FAKE_MODELS=1` env var hides the "Fake Claude" and "Fake Claude 2" test-only models from the model picker. The harness normally turns on integration-testing mode (which shows them) so live tests can exercise them; for docs screenshots we want the production model list. This env var is read by `manual_test_harness.py` and flips `TESTING__INTEGRATION_ENABLED=false` only for this run — it does not affect regular integration tests.
 
-Poll the log for the `MANUAL_TEST_CONTROL_PORT=` line to find the port. Hit `/status` until the server is ready. Dismiss onboarding as the first interaction.
+Poll the log for the `MANUAL_TEST_CONTROL_PORT=` line to find the port. Hit `/status` until the server is ready.
 
 ### 4.3 Seed a curated demo — required, every run
 
@@ -249,7 +248,7 @@ There is no hardcoded canonical image list in this skill — features come and g
 
 Adding a new page or image is a scope change; let the user decide and re-run the skill (or hand-edit) to add them. Document the gap in the report, not in the diff.
 
-**Special case for the slash-commands image** (if one exists in the docs): gotcha #7 applies — the `~/.claude/skills` and `~/.claude/commands` dirs must be renamed out of the way before the capture so the user's personal skills don't leak into the picker. The picker should show only the built-ins from `common/builtinSkills.ts` + `common/pseudoSkills.ts` and the stock `sculptor:*` plugin skills (audit-table can confirm the exact set for the release).
+**Special case for the slash-commands image** (if one exists in the docs): gotcha #6 applies — the `~/.claude/skills` and `~/.claude/commands` dirs must be renamed out of the way before the capture so the user's personal skills don't leak into the picker. The picker should show only the built-ins from `common/builtinSkills.ts` + `common/pseudoSkills.ts` and the stock `sculptor:*` plugin skills (audit-table can confirm the exact set for the release).
 
 **Final reshoot list for this run:**
 
@@ -354,7 +353,7 @@ Before advancing to Phase 6, every item below must be true. If any is false, loo
 
 ## Phase 6: Shut down and report
 
-1. **If you renamed `~/.claude/skills` and/or `~/.claude/commands` for gotcha #7, move them back first.** Do this before killing the server so a crash mid-shutdown doesn't strand the user's installed skills. Verify with `ls ~/.claude/skills ~/.claude/commands` that both are back in place.
+1. **If you renamed `~/.claude/skills` and/or `~/.claude/commands` for gotcha #6, move them back first.** Do this before killing the server so a crash mid-shutdown doesn't strand the user's installed skills. Verify with `ls ~/.claude/skills ~/.claude/commands` that both are back in place.
 2. Kill the manual-test server: `kill "$(cat /tmp/manual-test-server.pid)" && rm /tmp/manual-test-server.pid`.
 3. Run `git status` and `git diff --stat docs/help/`. Report both to the user.
 4. Summarize, grouped by doc file: what text changed and why (cite the source file and symbol — not line numbers, they rot), which images were reshot/added/deleted. **Open the report by stating which release ref was audited and its commit SHA** (captured in Precondition 2), e.g. "Audited against `release/sculptor-v0.27.0` at commit `a1b2c3d`." The user needs to know exactly what was measured.

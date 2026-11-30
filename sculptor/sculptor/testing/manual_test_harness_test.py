@@ -18,6 +18,7 @@ from sculptor.utils.build import get_sculptor_folder
 @pytest.fixture
 def harness_sculptor_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A Sculptor folder filled as the harness fills one, in use as the backend would use it."""
+    monkeypatch.delenv("SCULPTOR_CLAUDE_BINARY_DEFAULT_OVERRIDE", raising=False)
     sculptor_folder = tmp_path / "sculptor"
     _populate_sculptor_folder(sculptor_folder)
     monkeypatch.setenv(SCULPTOR_FOLDER_OVERRIDE_ENV_FLAG, str(sculptor_folder))
@@ -28,7 +29,9 @@ def harness_sculptor_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     get_sculptor_folder.cache_clear()
 
 
-@pytest.mark.parametrize(("tool", "command_name"), [(Dependency.JJ, "jj"), (Dependency.PI, "pi")])
+@pytest.mark.parametrize(
+    ("tool", "command_name"), [(Dependency.CLAUDE, "claude"), (Dependency.JJ, "jj"), (Dependency.PI, "pi")]
+)
 def test_the_harness_runs_the_developers_own_copy_on_path(
     tool: Dependency,
     command_name: str,

@@ -89,9 +89,9 @@ def _make_test_user_config() -> UserConfig:
         is_session_recording_enabled=True,
         is_privacy_policy_consented=True,
         is_telemetry_level_set=True,
-        # jj and pi are Custom, run by name from PATH: each launch gets a new Sculptor
-        # folder, so a Managed copy would be missing until downloaded again.
-        dependency_paths=DependencyPaths(pi="pi", jj="jj"),
+        # Every managed tool runs the developer's own copy, by name from PATH: each
+        # launch gets a new Sculptor folder, which holds no managed copies.
+        dependency_paths=DependencyPaths(claude="claude", pi="pi", jj="jj"),
     )
 
 
