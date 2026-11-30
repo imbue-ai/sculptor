@@ -46,7 +46,7 @@ from sculptor.services.workspace_service.vcs.git_repo_queries import read_remote
 from sculptor.services.workspace_service.vcs.git_repo_queries import strip_remote_prefix
 from sculptor.services.workspace_service.vcs.interfaces import WorkspaceVcs
 from sculptor.services.workspace_service.vcs.jj_cli import JjCli
-from sculptor.utils.build import get_jj_bin_dir
+from sculptor.utils.build import get_git_workspace_jj_bin_dir
 
 # Fetches the origin remote if present, and succeeds silently when there is no
 # origin, so workspace startup is never blocked on it.
@@ -647,13 +647,13 @@ class GitWorkspaceVcs(WorkspaceVcs):
         )
 
     def agent_environment(self, location: CheckoutLocation) -> AgentVcsEnvironment:
-        """jj-bin first on PATH while Sculptor resolves a jj, so a `jj` run here is Sculptor's; otherwise nothing.
+        """Git workspaces' jj-bin first on PATH while Sculptor resolves a jj, so a `jj` run here is Sculptor's.
 
-        Like jj workspaces, it touches no file; jj-bin's link is kept where a process launches.
+        Nothing otherwise. Like jj workspaces, it touches no file; the link is kept where a process launches.
         """
         if self._jj.find_binary() is None:
             return AgentVcsEnvironment()
-        return AgentVcsEnvironment(path_prefixes=(get_jj_bin_dir(),))
+        return AgentVcsEnvironment(path_prefixes=(get_git_workspace_jj_bin_dir(),))
 
     def compute_change_fingerprint(self, location: CheckoutLocation) -> str | None:
         """A hash of `git status --porcelain` and HEAD; None on failure, so a transient error just skips a poll."""

@@ -46,7 +46,7 @@ from sculptor.services.data_model_service.api import TaskDataModelService
 from sculptor.services.data_model_service.data_types import DataModelTransaction
 from sculptor.services.data_model_service.data_types import WorkspaceFieldUpdate
 from sculptor.services.dependency_management_service import DependencyManagementService
-from sculptor.services.jj_availability import link_jj_bin_to_resolved_jj
+from sculptor.services.jj_availability import prepare_jj_for_git_workspace_launch
 from sculptor.services.jj_availability import prepare_jj_for_launch
 from sculptor.services.jj_availability import require_jj_available
 from sculptor.services.project_service.api import ProjectService
@@ -655,8 +655,9 @@ class DefaultWorkspaceService(WorkspaceService):
     def _prepare_vcs_for_launch(self, initialization_strategy: WorkspaceInitializationStrategy) -> None:
         """Raise `JjUnavailableError` before a jj workspace's environment runs jj, so the agent says why it stopped.
 
-        Otherwise point jj-bin at Sculptor's jj: the ready one for a jj workspace,
-        and whichever resolves for a git workspace, which jj never stops.
+        Otherwise point the workspace kind's jj-bin at Sculptor's jj: the ready one
+        for a jj workspace, and whichever resolves for a git workspace, which jj
+        never stops.
         """
         match initialization_strategy:
             case (
@@ -664,7 +665,7 @@ class DefaultWorkspaceService(WorkspaceService):
                 | WorkspaceInitializationStrategy.CLONE
                 | WorkspaceInitializationStrategy.WORKTREE
             ):
-                link_jj_bin_to_resolved_jj(self.dependency_management_service)
+                prepare_jj_for_git_workspace_launch(self.dependency_management_service)
             case WorkspaceInitializationStrategy.JJ_WORKSPACE:
                 prepare_jj_for_launch(self.dependency_management_service)
             case _ as unreachable:

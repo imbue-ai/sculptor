@@ -29,7 +29,7 @@ from sculptor.services.workspace_service.vcs.git_cli import GitCli
 from sculptor.services.workspace_service.vcs.git_workspace_vcs import DEFAULT_GIT_WORKSPACE_SETUP_COMMAND
 from sculptor.services.workspace_service.vcs.git_workspace_vcs import GitWorkspaceVcs
 from sculptor.testing.workspace_vcs import make_test_jj_cli
-from sculptor.utils.build import get_jj_bin_dir
+from sculptor.utils.build import get_git_workspace_jj_bin_dir
 
 _CHECKOUT_NAME = uuid4().hex
 
@@ -838,10 +838,12 @@ def test_agent_environment_adds_nothing_for_git_while_sculptor_resolves_no_jj(
     assert worktree_vcs.agent_environment(worktree) == AgentVcsEnvironment()
 
 
-def test_agent_environment_puts_jj_bin_first_for_git_while_sculptor_resolves_a_jj(
+def test_agent_environment_puts_the_git_workspace_jj_bin_first_while_sculptor_resolves_a_jj(
     jj_resolved_to_the_pinned_binary: None, worktree_vcs: GitWorkspaceVcs, worktree: CheckoutLocation
 ) -> None:
-    assert worktree_vcs.agent_environment(worktree) == AgentVcsEnvironment(path_prefixes=(get_jj_bin_dir(),))
+    assert worktree_vcs.agent_environment(worktree) == AgentVcsEnvironment(
+        path_prefixes=(get_git_workspace_jj_bin_dir(),)
+    )
 
 
 def test_compute_change_fingerprint_changes_with_edits_and_commits(

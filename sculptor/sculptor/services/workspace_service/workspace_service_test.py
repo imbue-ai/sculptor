@@ -66,7 +66,7 @@ from sculptor.testing.git_snapshot import GitCommitSnapshot
 from sculptor.testing.git_snapshot import create_repo_from_snapshot
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.sculptor_folder import isolated_sculptor_folder  # noqa: F401
-from sculptor.utils.build import get_jj_bin_dir
+from sculptor.utils.build import get_git_workspace_jj_bin_dir
 from sculptor.utils.shutdown import GLOBAL_SHUTDOWN_EVENT
 
 # Running from source, the Sculptor data folder resolves to ``<repo>/.dev_sculptor``
@@ -880,7 +880,7 @@ def _launch_an_in_place_workspace(
     _open_agent_environment_and_read_its_id(test_service_collection, project, workspace.object_id, concurrency_group)
 
 
-def test_a_launch_in_a_git_workspace_points_jj_bin_at_the_jj_sculptor_resolves(
+def test_a_launch_in_a_git_workspace_points_its_jj_bin_at_the_jj_sculptor_resolves(
     isolated_sculptor_folder: Path,  # noqa: F811
     jj_resolved_to_the_pinned_binary: None,
     jj_binary: JjBinary,
@@ -890,7 +890,7 @@ def test_a_launch_in_a_git_workspace_points_jj_bin_at_the_jj_sculptor_resolves(
 ) -> None:
     _launch_an_in_place_workspace(test_service_collection, test_root_concurrency_group, tmp_path)
 
-    assert (get_jj_bin_dir() / "jj").readlink() == jj_binary.path
+    assert (get_git_workspace_jj_bin_dir() / "jj").readlink() == jj_binary.path
 
 
 def test_a_launch_in_a_git_workspace_links_no_jj_while_sculptor_resolves_none(
@@ -905,7 +905,7 @@ def test_a_launch_in_a_git_workspace_links_no_jj_while_sculptor_resolves_none(
 
     _launch_an_in_place_workspace(test_service_collection, test_root_concurrency_group, tmp_path)
 
-    assert not (get_jj_bin_dir() / "jj").is_symlink()
+    assert not (get_git_workspace_jj_bin_dir() / "jj").is_symlink()
 
 
 def test_delete_worktree_workspace_removes_the_worktree_and_its_merged_branch(

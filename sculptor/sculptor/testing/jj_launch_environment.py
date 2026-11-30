@@ -30,7 +30,7 @@ from sculptor.primitives.ids import LocalEnvironmentID
 from sculptor.primitives.ids import ProjectID
 from sculptor.primitives.ids import WorkspaceID
 from sculptor.services.dependency_management_service import DependencyManagementService
-from sculptor.services.jj_availability import link_jj_bin_to_resolved_jj
+from sculptor.services.jj_availability import prepare_jj_for_git_workspace_launch
 from sculptor.services.jj_availability import prepare_jj_for_launch
 from sculptor.services.jj_version import JJ_PINNED_VERSION
 from sculptor.services.user_config.user_config import set_user_config_instance
@@ -160,7 +160,7 @@ def git_environment_with_sculptors_jj(
     run_blocking(["git", "init", "-q"], cwd=repository)
     managed_jj = _make_the_managed_jj_the_only_jj(isolated_sculptor_folder, jj_binary, tmp_path, monkeypatch)
     try:
-        link_jj_bin_to_resolved_jj(DependencyManagementService(concurrency_group=test_root_concurrency_group))
+        prepare_jj_for_git_workspace_launch(DependencyManagementService(concurrency_group=test_root_concurrency_group))
         vcs = make_test_git_workspace_vcs(WorkspaceInitializationStrategy.IN_PLACE, test_root_concurrency_group)
         workspace_id = WorkspaceID()
         environment = LocalEnvironment.create(

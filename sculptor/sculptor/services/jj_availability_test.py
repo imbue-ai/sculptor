@@ -11,7 +11,7 @@ from sculptor.services.dependency_management_service import DependencyManagement
 from sculptor.services.jj_availability import JjUnavailableError
 from sculptor.services.jj_availability import can_jj_read
 from sculptor.services.jj_availability import describe_jj_unavailability
-from sculptor.services.jj_availability import link_jj_bin_to_resolved_jj
+from sculptor.services.jj_availability import prepare_jj_for_git_workspace_launch
 from sculptor.services.jj_availability import prepare_jj_for_launch
 from sculptor.services.jj_availability import require_jj_available
 from sculptor.services.jj_version import JJ_PINNED_VERSION
@@ -21,7 +21,9 @@ from sculptor.testing.jj_readiness import BLOCKERS_THAT_STOP_JJ_READING
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjIsolatedEnv
 from sculptor.testing.sculptor_folder import isolated_sculptor_folder  # noqa: F401
+from sculptor.utils.build import get_git_workspace_jj_bin_dir
 from sculptor.utils.build import get_jj_bin_dir
+from sculptor.utils.build import link_git_workspace_jj_bin
 from sculptor.utils.build import link_jj_bin
 from sculptor.web.data_types import JjAvailable
 from sculptor.web.data_types import JjBlocker
@@ -187,29 +189,48 @@ def test_preparing_a_launch_refuses_while_the_git_jj_runs_is_too_old_to_fetch_wi
     assert not (get_jj_bin_dir() / "jj").is_symlink()
 
 
-def test_linking_jj_bin_for_a_git_workspace_points_it_at_the_resolved_jj_without_checking_readiness(
+def _make_old_jj(directory: Path) -> Path:
+    old_jj = directory / "jj"
+    old_jj.write_text(f'#!/bin/sh\necho "jj 0.28.2-{uuid4().hex}"\n')
+    old_jj.chmod(0o755)
+    return old_jj
+
+
+def test_preparing_a_git_workspace_launch_points_its_jj_bin_at_the_resolved_jj_without_checking_readiness(
     dependency_management_service: DependencyManagementService,
     isolated_sculptor_folder: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    old_jj = tmp_path / "jj"
-    old_jj.write_text(f'#!/bin/sh\necho "jj 0.28.2-{uuid4().hex}"\n')
-    old_jj.chmod(0o755)
+    old_jj = _make_old_jj(tmp_path)
     _resolve_jj_to(old_jj)
 
-    link_jj_bin_to_resolved_jj(dependency_management_service)
+    prepare_jj_for_git_workspace_launch(dependency_management_service)
 
-    assert (get_jj_bin_dir() / "jj").readlink() == old_jj
+    assert (get_git_workspace_jj_bin_dir() / "jj").readlink() == old_jj
 
 
-def test_linking_jj_bin_for_a_git_workspace_leaves_it_as_it_was_while_sculptor_resolves_no_jj(
+def test_preparing_a_git_workspace_launch_leaves_the_jj_bin_of_jj_workspaces_as_it_was(
+    dependency_management_service: DependencyManagementService,
+    jj_binary: JjBinary,
+    isolated_sculptor_folder: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    link_jj_bin(jj_binary.path)
+    _resolve_jj_to(_make_old_jj(tmp_path))
+
+    prepare_jj_for_git_workspace_launch(dependency_management_service)
+
+    assert (get_jj_bin_dir() / "jj").readlink() == jj_binary.path
+
+
+def test_preparing_a_git_workspace_launch_leaves_its_jj_bin_as_it_was_while_sculptor_resolves_no_jj(
     dependency_management_service: DependencyManagementService,
     jj_binary: JjBinary,
     isolated_sculptor_folder: Path,  # noqa: F811
 ) -> None:
-    link_jj_bin(jj_binary.path)
+    link_git_workspace_jj_bin(jj_binary.path)
     _resolve_jj_to("CUSTOM")
 
-    link_jj_bin_to_resolved_jj(dependency_management_service)
+    prepare_jj_for_git_workspace_launch(dependency_management_service)
 
-    assert (get_jj_bin_dir() / "jj").readlink() == jj_binary.path
+    assert (get_git_workspace_jj_bin_dir() / "jj").readlink() == jj_binary.path
