@@ -185,8 +185,6 @@ exhaustive; a review of the codebase against this decision follows it.
   decision, a jj outside Sculptor that is too old becomes a warning, as
   described in [What is shared](#what-is-shared). The jj design records this
   as decision 20 in [jujutsu.md](jujutsu.md).
-- **jj's directory (`jj-bin`) goes on PATH only in jj workspaces**, so a git
-  workspace's terminal runs the user's own jj.
 - **No code recognises a repository that a newer jj of the user's has left
   unreadable to Sculptor's jj.** So no error names both versions yet.
 

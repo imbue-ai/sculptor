@@ -1107,7 +1107,6 @@ Where the code differs from sections D1 to D12, and why:
   resolving `sculptor <path>`) calls `probe_jj_readiness()`, which always
   runs jj, so a stale "available" cannot let a write through.
 - **Decision 20 is not built yet (2026-11-23).** As built:
-  - jj-bin is on PATH only in jj workspaces.
   - An out-of-range jj in the user's login shell is the `SHADOWED` blocker
     described below.
   - Nothing recognises a repository that a newer jj of the user's has left
