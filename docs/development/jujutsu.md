@@ -1034,6 +1034,12 @@ Where the code differs from sections D1 to D12, and why:
   `agent_environment`, which PR polling calls on every poll, so one slow
   readiness probe in a poller could remove the link under running agents.
   Nothing removes the link now; it is only replaced.
+- **Git workspaces have a `jj-bin` of their own (D6).**
+  `git-workspace-jj-bin` goes on PATH in a git workspace while Sculptor
+  resolves a jj. The same gate links it, through
+  `prepare_jj_for_git_workspace_launch`, to whichever jj resolves, with no
+  readiness check, since jj never stops a git workspace. It is not `jj-bin`,
+  so a git launch never changes which jj a running jj-workspace process finds.
 - **A login profile can reorder PATH after Sculptor sets it (D6).** macOS
   `path_helper` moves `/etc/paths.d` entries (Homebrew) to the front, and a
   cargo profile prepends `~/.cargo/bin`. A newer jj winning is harmless; one
