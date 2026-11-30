@@ -229,7 +229,6 @@ export const InstallationStep = ({ onComplete, isLoading, error }: InstallationS
             return;
           }
 
-          // Completion is the managed copy becoming the active binary.
           if (newDeps?.pi?.source === "MANAGED" && !newDeps?.pi?.installProgress) {
             stopPiPolling();
             setIsPiInstalling(false);
@@ -584,8 +583,7 @@ export const InstallationStep = ({ onComplete, isLoading, error }: InstallationS
           </Flex>
         )}
 
-        {/* pi, Sculptor's optional second harness. Install downloads Sculptor's
-            managed, version-pinned copy; a custom pi is used as-is. */}
+        {/* pi, Sculptor's optional second harness. */}
         <Flex direction="column" gap="1">
           <Text size="1" color="gray">
             For the{" "}

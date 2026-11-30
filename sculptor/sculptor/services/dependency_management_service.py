@@ -756,8 +756,7 @@ class DependencyManagementService(Service):
                 managed_mode_tools.append(tool)
 
         # A tool that must not bootstrap is considered only when a managed copy is
-        # already on disk; the in-range probe below then decides whether to refresh
-        # it.
+        # already on disk; the in-range probe below then decides whether to refresh it.
         startup_tools: list[Dependency] = []
         for tool in managed_mode_tools:
             managed_tool = get_managed_tool(tool)
@@ -926,7 +925,7 @@ class DependencyManagementService(Service):
         return shutil.which("gh")
 
     def _resolve_optional_tool_path(self, tool: Dependency) -> str | None:
-        """Resolve pi or jj: the downloaded copy in MANAGED mode, the binary the user named in CUSTOM mode."""
+        """Resolve an optional managed tool: its downloaded copy when MANAGED, the user's named binary when CUSTOM."""
         config = get_user_config_instance()
         mode, custom_path = _parse_dependency_config(_configured_binary_value(config, tool))
         command_name = tool.value.lower()
