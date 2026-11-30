@@ -22,6 +22,11 @@ clicking buttons — just like a real user.
 - The venv must have `playwright` installed (it already does in this repo)
 - Chromium browser for Playwright must be installed
 - Node.js and npm (for the Vite dev server)
+- jj and pi on your `PATH` at versions Sculptor supports, if the session uses
+  them. The harness runs them by name as Custom binaries, never Sculptor's
+  managed copies. `just install` puts the pinned jj in `.venv/bin`, which
+  `uv run` puts first on `PATH`; `just install-pi` does the same for pi.
+  Without one, Settings shows that tool as not installed.
 
 ## Quick Start
 
