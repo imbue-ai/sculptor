@@ -756,9 +756,7 @@ class DependencyManagementService(Service):
                 managed_mode_tools.append(tool)
 
         # A tool that must not bootstrap is considered only when a managed copy is
-        # already on disk; the in-range probe below then decides whether to refresh
-        # it. (With a managed copy present, resolution prefers it, so the probe
-        # exercises the managed binary rather than any PATH fallback.)
+        # already on disk; the in-range probe below then decides whether to refresh it.
         startup_tools: list[Dependency] = []
         for tool in managed_mode_tools:
             managed_tool = get_managed_tool(tool)
@@ -927,19 +925,13 @@ class DependencyManagementService(Service):
         return shutil.which("gh")
 
     def _resolve_optional_tool_path(self, tool: Dependency) -> str | None:
-        """Resolve an optional managed tool, whose MANAGED mode can fall back to PATH."""
+        """Resolve an optional managed tool: its downloaded copy when MANAGED, the user's named binary when CUSTOM."""
         config = get_user_config_instance()
         mode, custom_path = _parse_dependency_config(_configured_binary_value(config, tool))
         command_name = tool.value.lower()
 
         if mode == BinaryMode.MANAGED:
-            managed_binary = self._find_managed_binary(tool)
-            if managed_binary is not None:
-                return managed_binary
-            # An optional tool's managed copy is only downloaded on explicit user
-            # action, so MANAGED with no downloaded copy falls back to the tool
-            # already on the system PATH rather than reporting nothing.
-            return shutil.which(command_name)
+            return self._find_managed_binary(tool)
 
         # CUSTOM: an absolute path or bare command name, resolved via PATH —
         # unchanged from the pre-managed behaviour (a "CUSTOM" keyword or empty
@@ -1292,7 +1284,6 @@ class DependencyManagementService(Service):
             claude_in_range = self.is_version_in_range(claude_check.version, Dependency.CLAUDE)
 
         claude_managed_version = self._get_managed_version(Dependency.CLAUDE)
-        # Claude has no PATH fallback, so its source follows the configured mode.
         claude_source = None
         if claude_check.installed:
             claude_source = BinarySource.MANAGED if effective_mode == BinaryMode.MANAGED else BinarySource.EXTERNAL
@@ -1360,13 +1351,9 @@ class DependencyManagementService(Service):
     ) -> DependencyInfo:
         """Status of an optional managed tool."""
         mode, _ = _parse_dependency_config(_configured_binary_value(config, tool))
-        # MANAGED mode falls back to a PATH binary, so the source is decided by which
-        # binary actually resolved rather than by the configured mode.
         source = None
         if check.installed:
-            managed_binary = self._find_managed_binary(tool)
-            is_managed_binary_active = managed_binary is not None and check.path == managed_binary
-            source = BinarySource.MANAGED if is_managed_binary_active else BinarySource.EXTERNAL
+            source = BinarySource.MANAGED if mode == BinaryMode.MANAGED else BinarySource.EXTERNAL
         return DependencyInfo(
             installed=check.installed,
             path=check.path,

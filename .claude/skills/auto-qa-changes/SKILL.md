@@ -22,6 +22,13 @@ clicking buttons — just like a real user.
 - The venv must have `playwright` installed (it already does in this repo)
 - Chromium browser for Playwright must be installed
 - Node.js and npm (for the Vite dev server)
+- Claude Code on your `PATH` at a version Sculptor supports, and jj and pi too
+  if the session uses them. The harness runs each by name as a Custom binary,
+  never Sculptor's managed copy. `just install` puts the pinned jj in
+  `.venv/bin`, which `uv run` puts first on `PATH`; `just install-pi` does the
+  same for pi. Without a supported Claude Code the app opens on onboarding's
+  installation step, which names the problem: tell the user rather than
+  clicking through it.
 
 ## Quick Start
 
@@ -74,36 +81,7 @@ for i in $(seq 1 30); do
 done
 ```
 
-### Step 3: Dismiss onboarding (if visible)
-
-A fresh instance opens an onboarding modal that advances through a few steps —
-an email step and/or an installation check, depending on the build. Loop until
-it's gone: fill the email if shown, click whichever advance button is present,
-and stop after the final complete button:
-
-```bash
-loc() { curl -s -X POST http://127.0.0.1:$PORT/execute \
-  -d "{\"action\": \"locate\", \"selector\": \"[data-testid=$1]\"}" \
-  | python3 -c "import json,sys; e=json.load(sys.stdin).get('elements',[]); print(f\"{e[0]['x']} {e[0]['y']}\" if e else '')"; }
-click() { curl -s -X POST http://127.0.0.1:$PORT/execute -d "{\"action\": \"click\", \"x\": ${1% *}, \"y\": ${1#* }}" >/dev/null; }
-
-for i in $(seq 1 8); do
-  [ -n "$(loc ONBOARDING_EMAIL_INPUT)" ] && curl -s -X POST http://127.0.0.1:$PORT/execute \
-    -d '{"action": "fill", "id": "ONBOARDING_EMAIL_INPUT", "text": "test@test.com"}' >/dev/null
-  CLICKED=0
-  for id in ONBOARDING_EMAIL_SUBMIT ONBOARDING_COMPLETE_BUTTON; do
-    COORD=$(loc $id); [ -n "$COORD" ] && { click "$COORD"; CLICKED=1; }
-  done
-  # No advance button on screen means the modal is gone — the flow has several
-  # steps (email and/or an installation check), so keep going until none remain.
-  [ "$CLICKED" -eq 0 ] && { echo "Onboarding dismissed"; break; }
-  sleep 1
-done
-```
-
-If no onboarding modal appears, this loop no-ops — skip to the next step.
-
-### Step 4: Interact with the browser
+### Step 3: Interact with the browser
 
 Every command returns a JSON response with a `screenshot` field containing
 the absolute path to a PNG. **Display the screenshot to the user with an

@@ -46,8 +46,9 @@ change something outside Sculptor, such as your jj config or your `PATH`. The
 page also checks each time you open it.
 
 - **Binary Source**: **Managed** uses a copy of jj that Sculptor downloads, and
-  uses a `jj` on your `PATH` until you install that copy. **Custom** takes an
-  absolute path or a command name, such as `/opt/homebrew/bin/jj`.
+  jj is not installed until you install that copy, even if a `jj` is on your
+  `PATH`. **Custom** takes an absolute path or a command name, such as
+  `/opt/homebrew/bin/jj` or `jj`.
 - **Install jj** downloads the managed copy. Sculptor never downloads jj until
   you click this. After that, at startup, it replaces a managed copy that is
   broken or no longer a supported version.

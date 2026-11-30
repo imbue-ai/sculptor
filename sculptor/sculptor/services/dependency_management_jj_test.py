@@ -157,24 +157,35 @@ def test_jj_custom_mode_with_no_path_is_not_installed(
     assert status.jj_readiness == JjNotInstalled(blocker=JjBlocker.NOT_INSTALLED)
 
 
-def test_jj_managed_mode_without_a_download_falls_back_to_jj_on_path(
+def test_jj_managed_mode_without_a_download_is_not_installed_while_a_jj_is_on_path(
     jj_test_home: _JjTestHome, jj_binary: JjBinary, jj_service: DependencyManagementService
 ) -> None:
-    path_jj = jj_test_home.bin_dir / "jj"
-    path_jj.symlink_to(jj_binary.path)
+    (jj_test_home.bin_dir / "jj").symlink_to(jj_binary.path)
     _configure_jj("MANAGED")
 
     status = jj_service.get_status()
 
-    assert status.jj.path == str(path_jj)
+    assert jj_service.resolve_binary_path(Dependency.JJ) is None
+    assert status.jj.installed is False
+    assert status.jj.path is None
     assert status.jj.mode == BinaryMode.MANAGED
+    assert status.jj.source is None
+    assert status.jj_readiness == JjNotInstalled(blocker=JjBlocker.NOT_INSTALLED)
+
+
+def test_jj_custom_mode_with_a_command_name_resolves_the_jj_on_path(
+    jj_test_home: _JjTestHome, jj_binary: JjBinary, jj_service: DependencyManagementService
+) -> None:
+    path_jj = jj_test_home.bin_dir / "jj"
+    path_jj.symlink_to(jj_binary.path)
+    _configure_jj("jj")
+
+    status = jj_service.get_status()
+
+    assert status.jj.path == str(path_jj)
+    assert status.jj.mode == BinaryMode.CUSTOM
     assert status.jj.source == BinarySource.EXTERNAL
-    assert status.jj.version == jj_binary.version
-    assert status.jj.is_version_in_range is True
-    assert status.jj.managed_version is None
-    assert status.jj_readiness == JjAvailable(
-        blocker=None, identity=JjIdentity(name=JJ_TEST_USER_NAME, email=JJ_TEST_USER_EMAIL)
-    )
+    assert isinstance(status.jj_readiness, JjAvailable)
 
 
 def test_jj_managed_mode_prefers_the_downloaded_copy(
@@ -225,7 +236,7 @@ def test_an_old_jj_is_unsupported_and_reports_its_path_and_version(
     jj_test_home: _JjTestHome, jj_service: DependencyManagementService
 ) -> None:
     stub = _old_jj_stub(jj_test_home)
-    _configure_jj("MANAGED")
+    _configure_jj(str(stub))
 
     status = jj_service.get_status()
 
@@ -239,7 +250,7 @@ def test_a_jj_with_unrecognized_version_output_is_unsupported(
     jj_test_home: _JjTestHome, jj_service: DependencyManagementService
 ) -> None:
     stub = jj_test_home.write_stub("jj", 'echo "jujutsu nightly"')
-    _configure_jj("MANAGED")
+    _configure_jj(str(stub))
 
     readiness = jj_service.get_jj_readiness()
 
@@ -330,7 +341,7 @@ def test_check_installed_keeps_the_first_stderr_line_of_a_failing_version_probe(
     jj_test_home: _JjTestHome, jj_service: DependencyManagementService
 ) -> None:
     stub = jj_test_home.write_stub("jj", 'echo "first problem" >&2\necho "second problem" >&2\nexit 1')
-    _configure_jj("MANAGED")
+    _configure_jj(str(stub))
 
     check = jj_service.check_installed(Dependency.JJ)
 
@@ -342,8 +353,8 @@ def test_check_installed_keeps_the_first_stderr_line_of_a_failing_version_probe(
 def test_check_installed_falls_back_to_the_error_message_when_stderr_is_empty(
     jj_test_home: _JjTestHome, jj_service: DependencyManagementService
 ) -> None:
-    jj_test_home.write_stub("jj", "exit 1")
-    _configure_jj("MANAGED")
+    stub = jj_test_home.write_stub("jj", "exit 1")
+    _configure_jj(str(stub))
 
     check = jj_service.check_installed(Dependency.JJ)
 
@@ -353,12 +364,12 @@ def test_check_installed_falls_back_to_the_error_message_when_stderr_is_empty(
 def test_a_jj_whose_identity_probe_fails_is_not_runnable_with_the_first_stderr_line(
     jj_test_home: _JjTestHome, jj_service: DependencyManagementService
 ) -> None:
-    jj_test_home.write_stub(
+    stub = jj_test_home.write_stub(
         "jj",
         f'if [ "$1" = --version ]; then echo "jj {JJ_PINNED_VERSION}-{uuid4().hex}"; exit 0; fi\n'
         + 'echo "Config error: unreadable user config" >&2\necho "more detail" >&2\nexit 1',
     )
-    _configure_jj("MANAGED")
+    _configure_jj(str(stub))
 
     readiness = jj_service.get_jj_readiness()
 
@@ -368,8 +379,8 @@ def test_a_jj_whose_identity_probe_fails_is_not_runnable_with_the_first_stderr_l
 def test_setting_the_jj_identity_reports_the_first_stderr_line_of_a_failed_write(
     jj_test_home: _JjTestHome, jj_service: DependencyManagementService
 ) -> None:
-    jj_test_home.write_stub("jj", 'echo "Config error: read-only config" >&2\necho "more detail" >&2\nexit 1')
-    _configure_jj("MANAGED")
+    stub = jj_test_home.write_stub("jj", 'echo "Config error: read-only config" >&2\necho "more detail" >&2\nexit 1')
+    _configure_jj(str(stub))
 
     with pytest.raises(JjIdentityError, match="^Config error: read-only config$"):
         jj_service.set_jj_identity(JjIdentity(name="Grace Hopper", email="grace@example.com"))

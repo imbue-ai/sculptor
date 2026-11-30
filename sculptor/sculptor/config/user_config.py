@@ -56,10 +56,10 @@ class DependencyPaths(SerializableModel):
     the binary is resolved from the system PATH.
 
     The ``pi`` field is a unified mode + path value mirroring ``claude``:
-      - ``"MANAGED"`` (default): prefer Sculptor's downloaded, version-pinned pi
-        when present; with no downloaded copy, fall back to a ``pi`` on the
-        system PATH. pi is optional, so the managed copy is only downloaded on
-        an explicit user action (onboarding or Settings), never automatically.
+      - ``"MANAGED"`` (default): Sculptor's downloaded, version-pinned pi. pi is
+        optional, so the managed copy is only downloaded on an explicit user
+        action (onboarding or Settings), never automatically. Until then pi is
+        not installed, even when a ``pi`` is on the system PATH.
       - ``"CUSTOM"``, an absolute path, or a bare command name: a user-provided
         binary, resolved via the system PATH.
 
@@ -68,9 +68,8 @@ class DependencyPaths(SerializableModel):
     as CUSTOM), so existing setups keep working after the default flips to
     ``"MANAGED"``.
 
-    The ``jj`` field uses the same grammar and the same MANAGED fallback as ``pi``:
-    jj is optional, and a ``jj`` already on the system PATH serves until the user
-    downloads the managed copy.
+    The ``jj`` field uses the same grammar as ``pi``, and MANAGED likewise means
+    only the downloaded copy.
     """
 
     git: str | None = None

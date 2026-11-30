@@ -842,9 +842,8 @@ class BinaryMode(UpperCaseStrEnum):
 class BinarySource(UpperCaseStrEnum):
     """Where a dependency's active binary was resolved from.
 
-    Distinct from :class:`BinaryMode`, which is the *configured intent*: pi in
-    MANAGED mode falls back to a system-PATH binary when no managed copy has
-    been downloaded, so its mode can be MANAGED while its source is EXTERNAL.
+    MANAGED mode resolves only Sculptor's downloaded copy, so an installed
+    tool's source is MANAGED exactly when its :class:`BinaryMode` is MANAGED.
     """
 
     MANAGED = auto()

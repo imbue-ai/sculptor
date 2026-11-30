@@ -25,6 +25,7 @@ from playwright.sync_api import Playwright
 from playwright.sync_api import sync_playwright
 
 import sculptor.primitives.ids
+from sculptor.config.user_config import DependencyPaths
 from sculptor.config.user_config import UserConfig
 from sculptor.foundation.concurrency_group import ConcurrencyGroup
 from sculptor.services.user_config.user_config import save_config
@@ -76,7 +77,7 @@ def _chromium_shared_memory_args() -> list[str]:
 
 
 def _make_test_user_config() -> UserConfig:
-    """Create a UserConfig with test defaults (mirrors resources.py)."""
+    """Create a UserConfig with test defaults (mirrors resources.py, except that jj resolves)."""
     test_email = "test@imbue.com"
     return UserConfig(
         user_email=test_email,
@@ -88,6 +89,9 @@ def _make_test_user_config() -> UserConfig:
         is_session_recording_enabled=True,
         is_privacy_policy_consented=True,
         is_telemetry_level_set=True,
+        # Every managed tool runs the developer's own copy, by name from PATH: each
+        # launch gets a new Sculptor folder, which holds no managed copies.
+        dependency_paths=DependencyPaths(claude="claude", pi="pi", jj="jj"),
     )
 
 
