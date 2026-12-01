@@ -186,7 +186,7 @@ describe("the page's speech models", () => {
     const observer = h.observe(BASE);
     const failing = h.models.request(BASE);
     await settled();
-    h.downloads[0].fail(new SpeechModelDownloadError("onnx/encoder_model.onnx: Download failed"));
+    h.downloads[0].fail(new SpeechModelDownloadError("onnx/encoder_model_quantized.onnx: Download failed"));
 
     await expect(failing).rejects.toBeInstanceOf(SpeechModelDownloadError);
     expect(observer.getCurrentResult().status).toBe("error");
@@ -214,7 +214,7 @@ describe("the page's speech models", () => {
     const observer = h.observe(BASE);
     await loadFully(h, BASE);
 
-    h.engines[0].die(new Error("GPU process crashed"));
+    h.engines[0].die(new Error("The worker ran out of memory"));
     await settled();
 
     expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "idle" });
@@ -252,7 +252,7 @@ describe("transcribing on the page's speech model", () => {
   it("loads the engine again after a loss, and runs the job on the new one", async () => {
     const h = harness();
     await loadFully(h, BASE);
-    h.engines[0].die(new Error("GPU process crashed"));
+    h.engines[0].die(new Error("The worker ran out of memory"));
     await settled();
 
     const job = h.models.transcribe({ options: BASE, audio: new Float32Array([7]) });

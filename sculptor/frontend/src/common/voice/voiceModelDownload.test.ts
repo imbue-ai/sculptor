@@ -86,11 +86,11 @@ describe("ensureVoiceModel", () => {
 
   it("fails with the backend's reason when the download fails partway", async () => {
     const deps = depsAnswering({
-      statuses: [status({}), status({ installError: "onnx/encoder_model.onnx: Download failed: timed out" })],
+      statuses: [status({}), status({ installError: "onnx/encoder_model_quantized.onnx: Download failed: timed out" })],
     });
 
     await expect(ensureVoiceModel({ engineId: BASE, onProgress: vi.fn(), deps })).rejects.toThrow(
-      "onnx/encoder_model.onnx: Download failed: timed out",
+      "onnx/encoder_model_quantized.onnx: Download failed: timed out",
     );
   });
 

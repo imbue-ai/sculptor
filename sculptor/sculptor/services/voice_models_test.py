@@ -98,7 +98,7 @@ def test_tiny_loads_the_detector_and_only_tinys_own_files() -> None:
 
 
 def test_every_engine_runs_from_8_bit_weights_alone() -> None:
-    """Dictation runs on the CPU, so no engine pins the full-precision weights a GPU would load."""
+    """Dictation runs on the CPU from 8-bit weights, so every engine's weights files are the quantized ones."""
     weights = [file.serve_path for file in VOICE_MODELS_PIN.files if file.serve_path.startswith("onnx-community/")]
     weights = [path for path in weights if path.endswith(".onnx")]
     assert weights
