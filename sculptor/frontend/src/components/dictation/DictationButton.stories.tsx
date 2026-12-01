@@ -1,5 +1,6 @@
-import { Flex, Text } from "@radix-ui/themes";
+import { Flex, IconButton, Text } from "@radix-ui/themes";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { ArrowRightIcon } from "lucide-react";
 import type { ReactElement } from "react";
 import { useCallback } from "react";
 
@@ -103,6 +104,32 @@ export const Notice: Story = {
         onDiscard={(): void => undefined}
         onDismiss={(): void => undefined}
       />
+    </Flex>
+  ),
+};
+
+const ROW_STATES: ReadonlyArray<DictationButtonState> = ["load-needed", "ready", "starting", "listening"];
+
+/** The mic where the desktop composer's toolbar holds it: a little space before Send (a default-sized icon button,
+ *  as Send is), in a row centred on its controls. */
+export const BesideSend: Story = {
+  render: (args): ReactElement => (
+    <Flex direction="column" gap="4" p="4">
+      {ROW_STATES.map((state) => (
+        <Flex key={state} align="center" gap="4">
+          <Text size="1" color="gray" style={{ width: 120 }}>
+            {state}
+          </Text>
+          <Flex align="center" flexShrink="0" data-composer-row={state}>
+            <Flex pr="1">
+              <DictationButton {...args} state={state} download={{ totalBytes: 69_000_000 }} />
+            </Flex>
+            <IconButton aria-label="Send message">
+              <ArrowRightIcon size={16} />
+            </IconButton>
+          </Flex>
+        </Flex>
+      ))}
     </Flex>
   ),
 };

@@ -1,11 +1,13 @@
 /* The morph: a grid of one column holding the label, 0fr at rest and 1fr while loading, so the wrapper grows
-   from the mic's own width to the label's with no measuring; the mic sits over its right end and fades. */
+   from the mic's own width to the label's with no measuring; the mic sits over its right end and fades. Its box is
+   the mic's: a ghost icon button with no margin is its 16px glyph and 8px of padding all round, which centres it
+   on the row like the 32px icon buttons beside it. */
 .morph {
   display: inline-grid;
   flex-shrink: 0;
   grid-template-columns: 0fr;
-  height: var(--space-7);
-  min-width: var(--space-7);
+  height: var(--space-6);
+  min-width: var(--space-6);
   position: relative;
   transition: grid-template-columns var(--duration-slow) var(--ease-in-out);
 
@@ -34,7 +36,7 @@
   flex-direction: column;
   font-family: var(--code-font-family);
   font-size: var(--font-size-1);
-  height: var(--space-7);
+  height: var(--space-6);
   justify-content: center;
   letter-spacing: 0.02em;
   line-height: 1.25;

@@ -1120,7 +1120,12 @@ export const ChatInput = ({
                   </Flex>
                 </>
               )}
-              {dictation.isOffered && <DictationButton {...dictation.button} />}
+              {dictation.isOffered && (
+                // The desktop toolbar has no gap, so the mic keeps the model selector's space before Send.
+                <Flex pr={isMobile ? undefined : "1"}>
+                  <DictationButton {...dictation.button} />
+                </Flex>
+              )}
               {isMissingUsableModel ? (
                 <Tooltip content="Authenticate a provider before you can send messages">
                   <Button
