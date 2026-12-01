@@ -367,11 +367,11 @@ describe("dictation", () => {
 
 describe("describeSpeechModelLoadError", () => {
   it("says the download failed, with the backend's reason, and offers Retry", () => {
-    const error = new SpeechModelDownloadError("onnx/encoder_model.onnx: Download failed: timed out");
+    const error = new SpeechModelDownloadError("onnx/encoder_model_quantized.onnx: Download failed: timed out");
     expect(describeSpeechModelLoadError(error)).toEqual({
       kind: "download",
       message:
-        "The speech model couldn't be downloaded (onnx/encoder_model.onnx: Download failed: timed out). " +
+        "The speech model couldn't be downloaded (onnx/encoder_model_quantized.onnx: Download failed: timed out). " +
         "Check your internet connection and try again.",
       canRetry: true,
     });
@@ -383,9 +383,9 @@ describe("describeSpeechModelLoadError", () => {
       message: "The speech engine stopped responding. Try again.",
       canRetry: true,
     });
-    expect(describeSpeechModelLoadError(new SpeechEngineLoadError("no WebGPU adapter"))).toEqual({
+    expect(describeSpeechModelLoadError(new SpeechEngineLoadError("WebAssembly could not be compiled"))).toEqual({
       kind: "engine",
-      message: "The speech model couldn't be loaded: no WebGPU adapter",
+      message: "The speech model couldn't be loaded: WebAssembly could not be compiled",
       canRetry: true,
     });
     expect(describeSpeechModelLoadError("out of memory").message).toBe(
@@ -398,7 +398,7 @@ describe("isSpeechModelLoadProblem", () => {
   it("is true of every way a load of the speech model fails", () => {
     const failures = [
       new SpeechModelDownloadError("Download failed"),
-      new SpeechEngineLoadError("no WebGPU adapter"),
+      new SpeechEngineLoadError("WebAssembly could not be compiled"),
       new SpeechEngineLostError("ASR worker crashed"),
       "out of memory",
     ];

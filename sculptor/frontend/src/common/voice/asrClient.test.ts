@@ -116,9 +116,9 @@ describe("createAsrClient", () => {
     worker.emit({ type: "ready" });
     await client.ready;
 
-    worker.onerror?.({ message: "GPU process crashed" });
+    worker.onerror?.({ message: "The worker ran out of memory" });
 
-    await expect(client.dead).resolves.toHaveProperty("message", "GPU process crashed");
+    await expect(client.dead).resolves.toHaveProperty("message", "The worker ran out of memory");
   });
 
   it("dies on a worker crash: pending requests reject and later ones refuse", async () => {
