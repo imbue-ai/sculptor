@@ -156,7 +156,6 @@ from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.user_config.user_config import get_user_config_instance_if_set
 from sculptor.services.user_config.user_config import merge_config
 from sculptor.services.user_config.user_config import replace_config
-from sculptor.services.voice_models import VoiceModelVariantId
 from sculptor.services.voice_models import find_voice_model_file
 from sculptor.services.workspace_service.api import FileNotFoundAtRefError
 from sculptor.services.workspace_service.api import WorkspaceBaseNotFoundError
@@ -3383,15 +3382,14 @@ def install_voice_model(
     request: Request,
     user_session: UserSession = Depends(get_user_session),
 ) -> InstallResult:
-    """Trigger the download of the voice model one engine runs on one device.
+    """Trigger the download of one engine's voice model.
 
     Voice models are a managed artifact, not a ``Dependency`` (they are never
     provisioned into agent environments), and a page downloads only the engine
-    and device it dictates with, so they have an install of their own.
+    it dictates with, so they have an install of their own.
     """
     services = get_services_from_request_or_websocket(request)
-    variant_id = VoiceModelVariantId(engine_id=body.engine_id, device=body.device)
-    return services.dependency_management_service.install_voice_model(variant_id)
+    return services.dependency_management_service.install_voice_model(body.engine_id)
 
 
 @router.post("/api/v1/dependencies/jj/identity")

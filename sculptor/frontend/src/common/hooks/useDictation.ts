@@ -134,8 +134,7 @@ const isShortcutForSurface = (surface: HTMLElement, target: EventTarget | null):
  */
 export const useDictation = (inputs: UseDictationInputs): DictationController => {
   const { surfaceRef, isDisabled, resetKey } = inputs;
-  // The engine and device the page dictates with: the files a first load downloads are that device's.
-  const { isOffered: isDictationOffered, variant: pageVariant } = usePageVoiceModel();
+  const { isOffered: isDictationOffered } = usePageVoiceModel();
   const models = getSpeechModels();
   const queryClient = getVoiceQueryClient();
   const loadQuery = useQuery<SpeechModel, Error>(
@@ -438,8 +437,8 @@ export const useDictation = (inputs: UseDictationInputs): DictationController =>
   const isLoadDrawn = isWatchingLoad && !isLoaded && loadQuery.fetchStatus === "fetching";
   const buttonState: DictationButtonState =
     dictationState !== "idle" ? dictationState : isLoadDrawn ? "loading" : isLoaded ? "ready" : "load-needed";
-  const pageVoiceModel = pageVariant === undefined ? undefined : findVoiceModelStatus(voiceModels, pageVariant);
-  // A first load downloads what the backend lacks of the device's files; one with every file on disk already, to
+  const pageVoiceModel = findVoiceModelStatus(voiceModels, dictationOptions.engineId);
+  // A first load downloads what the backend lacks of the engine's files; one with every file on disk already, to
   // adopt rather than download, is a load like any other.
   const download = useMemo(
     () =>
@@ -469,22 +468,13 @@ export const useDictation = (inputs: UseDictationInputs): DictationController =>
   );
 
   // The backend streams its download's progress far more often than the load reads it back, so while the files
-  // download the label follows the stream: of the device the load says it downloads for (WebAssembly once WebGPU
-  // has failed), or, before the load has said anything, of the page's own.
+  // download the label follows the stream.
+  const streamedDownload = pageVoiceModel?.installProgress;
   const loadProgress = progressQuery.data ?? undefined;
-  const downloadingDevice = loadProgress?.device ?? pageVariant?.device;
-  const streamedDownload =
-    downloadingDevice === undefined
-      ? undefined
-      : findVoiceModelStatus(voiceModels, { engineId: dictationOptions.engineId, device: downloadingDevice })
-          ?.installProgress;
   const progress: SpeechModelProgress | undefined =
-    streamedDownload &&
-    downloadingDevice !== undefined &&
-    (loadProgress === undefined || loadProgress.phase === "download")
+    streamedDownload && (loadProgress === undefined || loadProgress.phase === "download")
       ? {
           phase: "download",
-          device: downloadingDevice,
           loadedBytes: streamedDownload.bytesDownloaded,
           totalBytes: streamedDownload.totalBytes ?? 0,
         }

@@ -21,9 +21,9 @@ vi.mock("~/api", async (importOriginal) => {
   };
 });
 
-// This page dictates with Moonshine Base on WebGPU.
+// This page dictates with Moonshine Base.
 vi.mock("~/common/hooks/usePageVoiceModel", () => ({
-  usePageVoiceModel: (): object => ({ isOffered: true, variant: { engineId: "moonshine-base", device: "webgpu" } }),
+  usePageVoiceModel: (): object => ({ isOffered: true, engineId: "moonshine-base" }),
 }));
 
 // The poll loop has its own tests (usePollingInterval.test.ts); stub it so these
@@ -44,7 +44,6 @@ const makeInfo = (overrides: Partial<DependencyInfo>): DependencyInfo => ({ inst
 
 const voiceModel = (overrides: Partial<VoiceModelStatus>): VoiceModelStatus => ({
   engineId: "moonshine-base",
-  device: "webgpu",
   isInstalled: false,
   downloadSizeBytes: 10,
   ...overrides,
@@ -87,25 +86,25 @@ describe("useVoiceModelsInstall", () => {
     vi.clearAllMocks();
   });
 
-  it("downloads the engine this page dictates with, on its own device", async () => {
+  it("downloads the engine this page dictates with", async () => {
     await startInstall();
 
     expect(mockInstallVoiceModel).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ body: { engineId: "moonshine-base", device: "webgpu" } }),
+      expect.objectContaining({ body: { engineId: "moonshine-base" } }),
     );
   });
 
-  it("reports this page's model and the size of its download, not another device's", () => {
+  it("reports this page's model and the size of its download, not another engine's", () => {
     store.set(
       dependenciesStatusAtom,
       makeStatus([
-        voiceModel({ device: "wasm", isInstalled: true, downloadSizeBytes: 0 }),
-        voiceModel({ downloadSizeBytes: 253_000_000 }),
+        voiceModel({ engineId: "moonshine-tiny", isInstalled: true, downloadSizeBytes: 0 }),
+        voiceModel({ downloadSizeBytes: 69_000_000 }),
       ]),
     );
     const { result } = renderHook(() => useVoiceModelsInstall(), { wrapper });
 
-    expect(result.current).toMatchObject({ isOffered: true, isInstalled: false, downloadSizeBytes: 253_000_000 });
+    expect(result.current).toMatchObject({ isOffered: true, isInstalled: false, downloadSizeBytes: 69_000_000 });
   });
 
   it("keeps a newer stream frame when a poll response lands after it", async () => {

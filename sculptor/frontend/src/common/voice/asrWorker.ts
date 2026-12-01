@@ -8,8 +8,7 @@
 // wasm base, and the session token (getSessionToken() reads renderer state a
 // worker cannot see).
 
-import type { Device, Dtype } from "./engines.ts";
-import { maxTokensFor } from "./engines.ts";
+import { ENGINE_RUNTIME, maxTokensFor } from "./engines.ts";
 import { withVoiceModelFetchAuth } from "./fetchAuth.ts";
 
 type AsrOutput = { text: string };
@@ -28,10 +27,6 @@ export type AsrWorkerInit = {
   wasmBaseUrl: string;
   token: string | null;
   tokenParam: string;
-  /** Chosen on the main thread, which falls back to WebAssembly itself when this
-   *  device fails to load, once the backend holds WebAssembly's weights too. */
-  device: Device;
-  dtype: Dtype;
 };
 
 export type AsrWorkerTranscribe = {
@@ -105,7 +100,7 @@ const loadPipeline = async (init: AsrWorkerInit, post: (response: AsrWorkerRespo
       transcriber = await transformers.pipeline<"automatic-speech-recognition">(
         "automatic-speech-recognition",
         init.modelId,
-        { dtype: init.dtype, device: init.device, progress_callback: reportProgress },
+        { ...ENGINE_RUNTIME, progress_callback: reportProgress },
       );
     },
   );

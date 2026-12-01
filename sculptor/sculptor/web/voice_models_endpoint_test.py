@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from sculptor.services.dependency_management_service import DependencyManagementService
 from sculptor.services.dependency_management_service import InstallResult
-from sculptor.services.voice_models import VoiceModelVariantId
+from sculptor.services.voice_models import VoiceModelEngineId
 from sculptor.services.voice_models import find_voice_model_file
 
 _VAD_SERVE_PATH = "vad/silero_vad_v5.onnx"
@@ -109,30 +109,26 @@ def test_get_voice_model_file_honors_if_none_match_with_304(client: TestClient, 
     assert mismatch.content == b"model-bytes"
 
 
-def test_voice_model_install_endpoint_installs_the_engine_on_the_device_asked_for(
+def test_voice_model_install_endpoint_installs_the_engine_asked_for(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    install_calls: list[VoiceModelVariantId] = []
+    install_calls: list[VoiceModelEngineId] = []
 
-    def fake_install(self: DependencyManagementService, variant_id: VoiceModelVariantId) -> InstallResult:
-        install_calls.append(variant_id)
+    def fake_install(self: DependencyManagementService, engine_id: VoiceModelEngineId) -> InstallResult:
+        install_calls.append(engine_id)
         return InstallResult(success=True)
 
     monkeypatch.setattr(DependencyManagementService, "install_voice_model", fake_install)
 
-    response = client.post(
-        "/api/v1/dependencies/voice-models/install", json={"engineId": "moonshine-base", "device": "webgpu"}
-    )
+    response = client.post("/api/v1/dependencies/voice-models/install", json={"engineId": "moonshine-base"})
 
     assert response.status_code == 200
     assert response.json()["success"] is True
-    assert install_calls == [VoiceModelVariantId(engine_id="moonshine-base", device="webgpu")]
+    assert install_calls == ["moonshine-base"]
 
 
-def test_voice_model_install_endpoint_rejects_a_device_no_engine_runs_on(client: TestClient) -> None:
-    response = client.post(
-        "/api/v1/dependencies/voice-models/install", json={"engineId": "moonshine-base", "device": "cuda"}
-    )
+def test_voice_model_install_endpoint_rejects_an_engine_it_does_not_know(client: TestClient) -> None:
+    response = client.post("/api/v1/dependencies/voice-models/install", json={"engineId": "whisper-large"})
     assert response.status_code == 422
 
 

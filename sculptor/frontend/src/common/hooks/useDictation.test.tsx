@@ -9,7 +9,6 @@ import { dependenciesStatusAtom } from "~/common/state/atoms/dependenciesStatus.
 import type { AsrClient } from "~/common/voice/asrClient.ts";
 import type * as DictationModule from "~/common/voice/dictation.ts";
 import type { Dictation, DictationEvents, DictationState } from "~/common/voice/dictation.ts";
-import type { Device } from "~/common/voice/engines.ts";
 import type * as SpeechModelModule from "~/common/voice/speechModel.ts";
 import type { SpeechModels } from "~/common/voice/speechModel.ts";
 import { createSpeechModels, createVoiceQueryClient } from "~/common/voice/speechModel.ts";
@@ -80,11 +79,9 @@ vi.mock("~/common/voice/dictation.ts", async (importOriginal) => {
 
 const info = (overrides: Partial<DependencyInfo>): DependencyInfo => ({ installed: false, ...overrides });
 
-/** The backend's status of an engine on a device: the page's own (Moonshine Base on WebGPU), installed, unless
- *  overridden. */
+/** The backend's status of an engine: the page's own (Moonshine Base), installed, unless overridden. */
 const voiceModel = (overrides: Partial<VoiceModelStatus>): VoiceModelStatus => ({
   engineId: "moonshine-base",
-  device: "webgpu",
   isInstalled: true,
   downloadSizeBytes: 0,
   ...overrides,
@@ -172,23 +169,13 @@ const press = (result: { current: ReturnType<typeof useDictation> }): void => {
 
 /** Load the speech model the way a press does, through to ready, outside any composer. */
 const preloadModel = async (): Promise<void> => {
-  const request = voice.models?.request({ engineId: "moonshine-base", preferredDevice: undefined });
+  const request = voice.models?.request({ engineId: "moonshine-base" });
   await settled();
   engineLoads[engineLoads.length - 1].finish();
   await act(async () => {
     await request;
   });
   await settled();
-};
-
-/** Fail the load on WebGPU, and then on the WebAssembly it falls back to. */
-const failLoadOnEveryDevice = async (error: Error): Promise<void> => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  engineLoads[engineLoads.length - 1].fail(error);
-  await settled();
-  engineLoads[engineLoads.length - 1].fail(error);
-  await settled();
-  warn.mockRestore();
 };
 
 const dispatchKey = (init: KeyboardEventInit, target: EventTarget = document.body): KeyboardEvent => {
@@ -221,7 +208,7 @@ beforeEach(() => {
   voice.queryClient = createVoiceQueryClient();
   voice.models = createSpeechModels({
     queryClient: voice.queryClient,
-    ensureVariant: async (): Promise<void> => undefined,
+    ensureDownloaded: async (): Promise<void> => undefined,
     startEngine: (): AsrClient => {
       let finish: () => void = () => undefined;
       let fail: (error: Error) => void = () => undefined;
@@ -238,7 +225,6 @@ beforeEach(() => {
       engineLoads.push({ finish: (): void => finish(), fail: (error): void => fail(error) });
       return client;
     },
-    pickDevice: async (): Promise<Device> => "webgpu",
   });
 });
 
@@ -249,17 +235,16 @@ afterEach(() => {
 });
 
 describe("the mic before a press", () => {
-  it("asks for a model that is not loaded, naming the download of the files its own device loads", async () => {
+  it("asks for a model that is not loaded, naming the download of its own engine's files", async () => {
     const { result } = renderDictation({
       voiceModels: [
-        voiceModel({ device: "wasm", isInstalled: false, downloadSizeBytes: 69_000_000 }),
-        voiceModel({ isInstalled: false, downloadSizeBytes: 253_000_000 }),
-        voiceModel({ engineId: "moonshine-tiny", device: "wasm", isInstalled: false, downloadSizeBytes: 34_000_000 }),
+        voiceModel({ engineId: "moonshine-tiny", isInstalled: false, downloadSizeBytes: 34_000_000 }),
+        voiceModel({ isInstalled: false, downloadSizeBytes: 69_000_000 }),
       ],
     });
     await settled();
     expect(result.current.button.state).toBe("load-needed");
-    expect(result.current.button.download).toEqual({ totalBytes: 253_000_000 });
+    expect(result.current.button.download).toEqual({ totalBytes: 69_000_000 });
   });
 
   it("asks for a model whose files the backend holds as a load, not a download", async () => {
@@ -318,42 +303,7 @@ describe("a press while the model is not loaded", () => {
     });
     press(result);
     await settled();
-    expect(result.current.button.progress).toEqual({
-      phase: "download",
-      device: "webgpu",
-      loadedBytes: 30,
-      totalBytes: 120,
-    });
-  });
-
-  it("follows the stream of the device the load downloads for, which WebAssembly is after WebGPU failed", async () => {
-    const { result } = renderDictation({
-      voiceModels: [
-        voiceModel({}),
-        voiceModel({
-          device: "wasm",
-          isInstalled: false,
-          downloadSizeBytes: 69,
-          installProgress: { tool: "VOICE_MODELS", bytesDownloaded: 23, totalBytes: 69 },
-        }),
-      ],
-    });
-    const options = { engineId: "moonshine-base", preferredDevice: undefined } as const;
-    act(() => {
-      voice.queryClient?.setQueryData(voice.models?.progressQueryKey(options) ?? [], {
-        phase: "download",
-        device: "wasm",
-        loadedBytes: 1,
-        totalBytes: 69,
-      });
-    });
-    await settled();
-    expect(result.current.button.progress).toEqual({
-      phase: "download",
-      device: "wasm",
-      loadedBytes: 23,
-      totalBytes: 69,
-    });
+    expect(result.current.button.progress).toEqual({ phase: "download", loadedBytes: 30, totalBytes: 120 });
   });
 
   it("starts nothing when a watched load finishes in a composer that takes no input", async () => {
@@ -370,12 +320,13 @@ describe("a press while the model is not loaded", () => {
     const { result } = renderDictation();
     press(result);
     await settled();
-    await failLoadOnEveryDevice(new SpeechEngineLoadError("model missing"));
+    engineLoads[0].fail(new SpeechEngineLoadError("model missing"));
+    await settled();
     expect(result.current.notice?.problem).toMatchObject({ kind: "engine", canRetry: true });
     expect(result.current.button.state).toBe("load-needed");
     act(() => result.current.notice?.onRetry());
     await settled();
-    expect(engineLoads).toHaveLength(3);
+    expect(engineLoads).toHaveLength(2);
     expect(result.current.button.state).toBe("loading");
   });
 });
@@ -438,7 +389,8 @@ describe("dismissing a shown load", () => {
       await settled();
       vi.setSystemTime(Date.now() + 1000);
       act(() => result.current.button.onDismissLoading());
-      await failLoadOnEveryDevice(new SpeechEngineLoadError("model missing"));
+      engineLoads[0].fail(new SpeechEngineLoadError("model missing"));
+      await settled();
       expect(result.current.notice).toBeUndefined();
     } finally {
       vi.useRealTimers();

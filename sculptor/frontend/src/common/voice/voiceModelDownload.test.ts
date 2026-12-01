@@ -2,15 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { VoiceModelStatus } from "~/api";
 
+import type { EngineId } from "./engines.ts";
 import { SpeechModelDownloadError } from "./speechModelErrors.ts";
-import type { VoiceModelDownloadDeps, VoiceModelVariant } from "./voiceModelDownload.ts";
+import type { VoiceModelDownloadDeps } from "./voiceModelDownload.ts";
 import { ensureVoiceModel, findVoiceModelStatus } from "./voiceModelDownload.ts";
 
-const BASE_ON_WEBGPU: VoiceModelVariant = { engineId: "moonshine-base", device: "webgpu" };
+const BASE: EngineId = "moonshine-base";
 
 const status = (overrides: Partial<VoiceModelStatus>): VoiceModelStatus => ({
   engineId: "moonshine-base",
-  device: "webgpu",
   isInstalled: false,
   downloadSizeBytes: 100,
   ...overrides,
@@ -34,16 +34,16 @@ const depsAnswering = (inputs: {
 };
 
 describe("ensureVoiceModel", () => {
-  it("asks for nothing when the backend already holds the engine's files for the device", async () => {
+  it("asks for nothing when the backend already holds the engine's files", async () => {
     const deps = depsAnswering({ statuses: [status({ isInstalled: true })] });
 
-    await ensureVoiceModel({ variant: BASE_ON_WEBGPU, onProgress: vi.fn(), deps });
+    await ensureVoiceModel({ engineId: BASE, onProgress: vi.fn(), deps });
 
-    expect(deps.readStatus).toHaveBeenCalledWith(BASE_ON_WEBGPU);
+    expect(deps.readStatus).toHaveBeenCalledWith(BASE);
     expect(deps.install).not.toHaveBeenCalled();
   });
 
-  it("asks the backend to download that engine for that device, and reports the download's progress until it lands", async () => {
+  it("asks the backend to download that engine, and reports the download's progress until it lands", async () => {
     const onProgress = vi.fn();
     const deps = depsAnswering({
       statuses: [
@@ -54,9 +54,9 @@ describe("ensureVoiceModel", () => {
       ],
     });
 
-    await ensureVoiceModel({ variant: BASE_ON_WEBGPU, onProgress, deps });
+    await ensureVoiceModel({ engineId: BASE, onProgress, deps });
 
-    expect(deps.install).toHaveBeenCalledExactlyOnceWith(BASE_ON_WEBGPU);
+    expect(deps.install).toHaveBeenCalledExactlyOnceWith(BASE);
     expect(onProgress.mock.calls).toEqual([
       [10, 100],
       [100, 100],
@@ -69,7 +69,7 @@ describe("ensureVoiceModel", () => {
       installResult: { success: true, in_progress: true },
     });
 
-    await expect(ensureVoiceModel({ variant: BASE_ON_WEBGPU, onProgress: vi.fn(), deps })).resolves.toBeUndefined();
+    await expect(ensureVoiceModel({ engineId: BASE, onProgress: vi.fn(), deps })).resolves.toBeUndefined();
   });
 
   it("fails with the backend's reason when it refuses the download", async () => {
@@ -78,7 +78,7 @@ describe("ensureVoiceModel", () => {
       installResult: { success: false, error: "Sculptor is shutting down" },
     });
 
-    const result = ensureVoiceModel({ variant: BASE_ON_WEBGPU, onProgress: vi.fn(), deps });
+    const result = ensureVoiceModel({ engineId: BASE, onProgress: vi.fn(), deps });
 
     await expect(result).rejects.toBeInstanceOf(SpeechModelDownloadError);
     await expect(result).rejects.toThrow("Sculptor is shutting down");
@@ -89,7 +89,7 @@ describe("ensureVoiceModel", () => {
       statuses: [status({}), status({ installError: "onnx/encoder_model.onnx: Download failed: timed out" })],
     });
 
-    await expect(ensureVoiceModel({ variant: BASE_ON_WEBGPU, onProgress: vi.fn(), deps })).rejects.toThrow(
+    await expect(ensureVoiceModel({ engineId: BASE, onProgress: vi.fn(), deps })).rejects.toThrow(
       "onnx/encoder_model.onnx: Download failed: timed out",
     );
   });
@@ -97,7 +97,7 @@ describe("ensureVoiceModel", () => {
   it("gives up on a download the backend stopped reporting without finishing", async () => {
     const deps = depsAnswering({ statuses: [status({})] });
 
-    await expect(ensureVoiceModel({ variant: BASE_ON_WEBGPU, onProgress: vi.fn(), deps })).rejects.toThrow(
+    await expect(ensureVoiceModel({ engineId: BASE, onProgress: vi.fn(), deps })).rejects.toThrow(
       "The voice model download stopped before it finished",
     );
   });
@@ -105,17 +105,16 @@ describe("ensureVoiceModel", () => {
   it("keeps polling through a status read that fails", async () => {
     const deps = depsAnswering({ statuses: [status({}), undefined, status({ isInstalled: true })] });
 
-    await expect(ensureVoiceModel({ variant: BASE_ON_WEBGPU, onProgress: vi.fn(), deps })).resolves.toBeUndefined();
+    await expect(ensureVoiceModel({ engineId: BASE, onProgress: vi.fn(), deps })).resolves.toBeUndefined();
   });
 });
 
 describe("findVoiceModelStatus", () => {
-  it("finds the status of the engine on the device, and nothing for one the backend does not list", () => {
-    const onWasm = status({ device: "wasm", downloadSizeBytes: 69 });
-    const statuses = [status({}), onWasm];
+  it("finds the status of the engine, and nothing for one the backend does not list", () => {
+    const tiny = status({ engineId: "moonshine-tiny", downloadSizeBytes: 34 });
 
-    expect(findVoiceModelStatus(statuses, { engineId: "moonshine-base", device: "wasm" })).toBe(onWasm);
-    expect(findVoiceModelStatus(statuses, { engineId: "moonshine-tiny", device: "wasm" })).toBeUndefined();
-    expect(findVoiceModelStatus(undefined, BASE_ON_WEBGPU)).toBeUndefined();
+    expect(findVoiceModelStatus([status({}), tiny], "moonshine-tiny")).toBe(tiny);
+    expect(findVoiceModelStatus([status({})], "moonshine-tiny")).toBeUndefined();
+    expect(findVoiceModelStatus(undefined, BASE)).toBeUndefined();
   });
 });

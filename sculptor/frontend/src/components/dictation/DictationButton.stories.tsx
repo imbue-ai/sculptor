@@ -65,7 +65,7 @@ export const EveryState: Story = {
         <DictationButton
           {...args}
           state="loading"
-          progress={{ phase: "download", device: "webgpu", loadedBytes: 40, totalBytes: 100 }}
+          progress={{ phase: "download", loadedBytes: 40, totalBytes: 100 }}
           download={{ totalBytes: 100 }}
         />
       </Flex>

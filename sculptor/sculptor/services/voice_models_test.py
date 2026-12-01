@@ -6,9 +6,7 @@ from pathlib import Path
 from pathlib import PurePosixPath
 
 from sculptor.services.voice_models import VOICE_MODELS_PIN
-from sculptor.services.voice_models import VoiceModelDevice
 from sculptor.services.voice_models import VoiceModelEngineId
-from sculptor.services.voice_models import VoiceModelVariantId
 from sculptor.services.voice_models import find_voice_model_file
 
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -24,8 +22,8 @@ _SHARED = (
 )
 
 
-def _serve_paths_for(engine_id: VoiceModelEngineId, device: VoiceModelDevice) -> set[str]:
-    files = VOICE_MODELS_PIN.files_for(VoiceModelVariantId(engine_id=engine_id, device=device))
+def _serve_paths_for(engine_id: VoiceModelEngineId) -> set[str]:
+    files = VOICE_MODELS_PIN.files_for(engine_id)
     assert files is not None
     return {file.serve_path for file in files}
 
@@ -67,8 +65,6 @@ def test_pin_contains_the_expected_serve_paths() -> None:
         "onnx-community/moonshine-base-ONNX/resolve/main/tokenizer.json",
         "onnx-community/moonshine-base-ONNX/resolve/main/tokenizer_config.json",
         "onnx-community/moonshine-base-ONNX/resolve/main/preprocessor_config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model.onnx",
-        "onnx-community/moonshine-base-ONNX/resolve/main/onnx/decoder_model_merged.onnx",
         "onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model_quantized.onnx",
         "onnx-community/moonshine-base-ONNX/resolve/main/onnx/decoder_model_merged_quantized.onnx",
         "onnx-community/moonshine-tiny-ONNX/resolve/main/config.json",
@@ -83,17 +79,8 @@ def test_pin_contains_the_expected_serve_paths() -> None:
     assert {file.serve_path for file in VOICE_MODELS_PIN.files} == expected
 
 
-def test_base_on_webgpu_loads_the_detector_the_shared_files_and_only_the_full_precision_weights() -> None:
-    assert _serve_paths_for("moonshine-base", "webgpu") == {
-        _VAD,
-        *(_BASE + name for name in _SHARED),
-        _BASE + "onnx/encoder_model.onnx",
-        _BASE + "onnx/decoder_model_merged.onnx",
-    }
-
-
-def test_base_on_wasm_loads_the_detector_the_shared_files_and_only_the_quantized_weights() -> None:
-    assert _serve_paths_for("moonshine-base", "wasm") == {
+def test_base_loads_the_detector_its_configuration_and_tokenizer_and_its_8_bit_weights() -> None:
+    assert _serve_paths_for("moonshine-base") == {
         _VAD,
         *(_BASE + name for name in _SHARED),
         _BASE + "onnx/encoder_model_quantized.onnx",
@@ -101,8 +88,8 @@ def test_base_on_wasm_loads_the_detector_the_shared_files_and_only_the_quantized
     }
 
 
-def test_tiny_on_wasm_loads_the_detector_and_only_tinys_own_files() -> None:
-    assert _serve_paths_for("moonshine-tiny", "wasm") == {
+def test_tiny_loads_the_detector_and_only_tinys_own_files() -> None:
+    assert _serve_paths_for("moonshine-tiny") == {
         _VAD,
         *(_TINY + name for name in _SHARED),
         _TINY + "onnx/encoder_model_quantized.onnx",
@@ -110,15 +97,16 @@ def test_tiny_on_wasm_loads_the_detector_and_only_tinys_own_files() -> None:
     }
 
 
-def test_an_engine_has_no_files_for_a_device_it_has_no_weights_for() -> None:
-    assert VOICE_MODELS_PIN.files_for(VoiceModelVariantId(engine_id="moonshine-tiny", device="webgpu")) is None
+def test_every_engine_runs_from_8_bit_weights_alone() -> None:
+    """Dictation runs on the CPU, so no engine pins the full-precision weights a GPU would load."""
+    weights = [file.serve_path for file in VOICE_MODELS_PIN.files if file.serve_path.startswith("onnx-community/")]
+    weights = [path for path in weights if path.endswith(".onnx")]
+    assert weights
+    assert all(path.endswith("_quantized.onnx") for path in weights), weights
 
 
-def test_every_pinned_file_is_loaded_by_some_engine_on_some_device() -> None:
-    loaded: set[str] = set()
-    for engine in VOICE_MODELS_PIN.engines:
-        for variant in engine.variants:
-            loaded |= _serve_paths_for(engine.engine_id, variant.device)
+def test_every_pinned_file_is_loaded_by_some_engine() -> None:
+    loaded = _serve_paths_for("moonshine-base") | _serve_paths_for("moonshine-tiny")
     assert loaded == {file.serve_path for file in VOICE_MODELS_PIN.files}
 
 

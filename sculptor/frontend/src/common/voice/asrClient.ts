@@ -10,7 +10,7 @@ import { SpeechEngineLoadError, SpeechEngineLostError } from "./speechModelError
 export type AsrClientConfig = Omit<AsrWorkerInit, "type">;
 
 export type AsrClient = {
-  /** Resolves once the pipeline has loaded on the device it was given; rejects on init failure. */
+  /** Resolves once the pipeline has loaded; rejects on init failure. */
   ready: Promise<void>;
   /** Resolves, with why, once the worker is gone: crashed, failed to load, or disposed. Never rejects. */
   dead: Promise<Error>;
