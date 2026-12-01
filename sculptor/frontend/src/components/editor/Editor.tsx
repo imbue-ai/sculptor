@@ -408,7 +408,6 @@ export const Editor = ({
     }
   }, [value, editor]);
 
-  // Set initial editable state and update when disabled or readOnly changes
   const isEditable = !disabled && !readOnly;
   useEffect(() => {
     if (editor && editor.isEditable !== isEditable) {

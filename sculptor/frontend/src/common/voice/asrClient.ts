@@ -1,8 +1,6 @@
 // The main-thread handle on the ASR worker: init handshake with load progress,
-// one-at-a-time transcribe RPC (the page's speech model keeps a single request
-// outstanding), and death detection. A dead client stays dead — the speech
-// model drops it and spawns a fresh one, reloading the pipeline (local-vocal's
-// worker-reload pattern).
+// one-at-a-time transcribe RPC, and death detection. A dead client stays dead:
+// its owner starts a fresh one, which loads the pipeline again.
 
 import type { AsrWorkerInit, AsrWorkerResponse } from "./asrWorker.ts";
 import { SpeechEngineLoadError, SpeechEngineLostError } from "./speechModelErrors.ts";

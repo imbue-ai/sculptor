@@ -112,8 +112,8 @@ const SetupBadge = (): ReactElement => (
 );
 
 /**
- * The composer's mic: one button that carries the speech model's state and every state of dictation, with no
- * bar and no timer. While the model is not loaded the mic says a press has that to do first: the glyph faint, a
+ * The composer's mic: one button that carries the speech model's state and every state of dictation. While the
+ * model is not loaded the mic says a press has that to do first: the glyph faint, a
  * warning badge on its corner, and a press that loads the model and goes on to dictate. While that load is shown
  * the button eases into a label with the load's progress as a bar under it, and a press on the label dismisses
  * it, which calls the dictation off and leaves the load to run on. The label takes over the keyboard's focus when

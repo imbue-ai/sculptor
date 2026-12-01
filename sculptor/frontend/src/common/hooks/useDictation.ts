@@ -42,8 +42,7 @@ export type DictationSpanWriter = {
 };
 
 /**
- * What the mic shows, which is also the value of its `data-dictation-state`. The first three are the speech
- * model's, as the composer sees it; the rest are dictation's own.
+ * What the mic shows, which is also the value of its `data-dictation-state`.
  *
  * - `load-needed`: the model is not loaded, whether it was never downloaded, is downloaded but not in memory,
  *   or is loading with its load not shown. A press loads it, shows the load, and goes on to dictate.
@@ -189,7 +188,6 @@ export const useDictation = (inputs: UseDictationInputs): DictationController =>
 
   const isModelLoaded = useCallback((): boolean => loadState()?.status === "success", [loadState]);
 
-  /** Whether the model's load is drawn: this surface is watching it, and it is still running. */
   const isLoadShown = useCallback(
     (): boolean => isWatchingLoadRef.current && !isModelLoaded() && loadState()?.fetchStatus === "fetching",
     [isModelLoaded, loadState],
@@ -255,8 +253,7 @@ export const useDictation = (inputs: UseDictationInputs): DictationController =>
   }, [models, handleModelLoadSettled, setWatchingLoad]);
 
   /** Stop showing the speech model's load, which calls off the dictation the load was to go on to. The load runs
-   *  on, since nothing cancels one, and the mic becomes ready by itself when it ends. Every dismissal goes
-   *  through here. */
+   *  on, since nothing cancels one, and the mic becomes ready by itself when it ends. */
   const dismissModelLoad = useCallback((): void => {
     if (!isWatchingLoadRef.current) return;
     setWatchingLoad(false);
