@@ -76,7 +76,7 @@ export type Dictation = {
   /** Whether words are held after failing to transcribe, waiting for Retry or Discard. */
   readonly isHeld: boolean;
   /** From idle: open the microphone and listen. Settles when listening, or when it could not. The speech model
-   *  must be loaded already: the composer asks the page's speech models for it first. */
+   *  must be loaded already. */
   start: () => Promise<void>;
   /** Release the microphone, finish the words already heard, then idle. */
   stop: () => Promise<void>;

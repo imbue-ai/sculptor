@@ -1,7 +1,6 @@
 // The ASR worker: owns the speech engine's pipeline so inference never blocks
 // the renderer's main thread (which also runs the UI and the VAD's frame
-// processing). The page's speech model keeps one job at a time in flight, so
-// at most one transcribe request is ever outstanding.
+// processing).
 //
 // Everything renderer-side the worker cannot read itself arrives in the init
 // message: the engine's model id, the backend models base URL, the app-origin
