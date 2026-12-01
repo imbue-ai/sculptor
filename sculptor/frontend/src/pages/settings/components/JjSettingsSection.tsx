@@ -316,7 +316,7 @@ export const JjSettingsSection = ({ onSettingChange }: JjSettingsSectionProps): 
       {loginShellJj && (
         <SettingRow
           title="jj in your terminal"
-          description="Your shell profile puts another jj first on PATH, so the terminals you open yourself run it."
+          description="Your shell profile puts another jj first on PATH, so workspace terminals run it, while agents run the jj above."
         >
           <Text size="2" style={{ wordBreak: "break-all" }}>
             {loginShellJj.version === null

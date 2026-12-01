@@ -629,9 +629,10 @@ environment (a structured `JjUnavailableError` shown in the agent panel).
 Existing jj workspaces get a banner when it turns false; nothing destructive
 happens.
 
-**The user's own jj** (decision 20) is not part of JJ_AVAILABLE. When the user's
-login shell runs a jj older than Sculptor's, the Jujutsu page warns, and so does
-the colocation dialog before colocating. The warning names that jj's path and
+**The user's own jj** (decision 20) is not part of JJ_AVAILABLE. That is the jj
+the user's login profile puts first on PATH, in their own terminal or in a
+workspace terminal. When it is older than Sculptor's, the Jujutsu page warns,
+and so does the colocation dialog before colocating. The warning names that jj's path and
 version and the version Sculptor runs, and blocks nothing. A newer jj can leave a
 repository in a format Sculptor's jj does not support. jj then says "This
 version of the jj binary doesn't support this type of repo", and the runner
@@ -1054,10 +1055,11 @@ Where the code differs from sections D1 to D12, and why:
   so a git launch never changes which jj a running jj-workspace process finds.
 - **A login profile can reorder PATH after Sculptor sets it (D6).** macOS
   `path_helper` moves `/etc/paths.d` entries (Homebrew) to the front, and a
-  cargo profile prepends `~/.cargo/bin`. A newer jj winning is harmless; one
-  below the pin is not, because it cannot read the repository. The setup
-  command and terminal agents re-apply the VCS PATH prefixes after the
-  profile has run; what every launch form runs is listed below.
+  cargo profile prepends `~/.cargo/bin`. The setup command and terminal
+  agents re-apply the VCS PATH prefixes after the profile has run. A
+  workspace terminal does not: it is the user's own shell, so a jj its
+  profile puts first is the user's own, and an older one gets the warning
+  (D7). What every launch form runs is listed below.
 - **Readiness is checked before every jj launch and on the write routes
   (D3, D7).** Environment create and resume, setup re-run and update-stale
   all call `require_jj_available` and answer with one shared sentence
@@ -1126,13 +1128,11 @@ Where the code differs from sections D1 to D12, and why:
   resolving `sculptor <path>`) calls `probe_jj_readiness()`, which always
   runs jj, so a stale "available" cannot let a write through.
 - **Decision 20 is not built yet (2026-11-23).** As built:
-  - An out-of-range jj in the user's login shell is the `SHADOWED` blocker
-    described below.
   - Only the repository jj routes word a repository that a newer jj changed
     as decision 20 asks. Elsewhere, as when an agent starts in a jj workspace,
     jj's own message is shown.
 
-  Each is to be brought in line with decision 20.
+  It is to be brought in line with decision 20.
 - **Readiness has six outcomes, not five (D7).** Beyond not installed, not
   runnable, unsupported version and no identity: `UNSUPPORTED_GIT`, when the
   git jj would run for fetch and push is older than jj accepts. The git check
@@ -1149,7 +1149,7 @@ Where the code differs from sections D1 to D12, and why:
   shell snapshot restores its own PATH; pi runs `bash -c` with no startup
   file). The setup command and terminal agents re-apply the VCS PATH prefixes
   after the profile has run. A workspace terminal the user opens runs
-  whatever the profile puts first; that is what `SHADOWED` reports. Extra
+  whatever the profile puts first, which is the user's own jj (D7). Extra
   terminal tabs opened after an agent has started pass no gate: they reuse the
   `jj-bin` link made at that start.
 - **The poller rests only when jj cannot read (D4).** One rule in

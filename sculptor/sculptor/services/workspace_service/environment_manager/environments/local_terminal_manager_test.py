@@ -396,7 +396,7 @@ def test_a_terminal_created_for_an_environment_gets_its_vcs_path_and_variables_b
             stop_terminals_for_environment(environment_id)
 
 
-def test_readiness_names_the_other_jj_a_jj_workspace_terminal_runs_when_the_login_profile_puts_it_first(
+def test_the_status_marks_older_the_other_jj_a_jj_workspace_terminal_runs_when_the_login_profile_puts_it_first(
     jj_environment_nested_in_git_repository: JjLaunchEnvironment,  # noqa: F811
     test_root_concurrency_group: ConcurrencyGroup,
     tmp_path: Path,

@@ -1431,7 +1431,7 @@ class DependencyManagementService(Service):
         return answer.login_shell_jj
 
     def _find_login_shell_jj(self, sculptor_jj: str, sculptor_jj_version: str) -> LoginShellJj | None:
-        """The other jj an interactive login shell of the user's runs when its profile puts that jj ahead of `sculptor_jj` on PATH.
+        """The other jj an interactive login shell of the user's runs with `sculptor_jj` first on PATH, as a workspace terminal does.
 
         None when the shell runs `sculptor_jj`, finds no jj, or cannot be read.
         """

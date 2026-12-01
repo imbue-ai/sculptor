@@ -180,11 +180,6 @@ test the pinned version. Before the tool ships:
 These gaps were found while writing this decision. The list is not
 exhaustive; a review of the codebase against this decision follows it.
 
-- **An out-of-range jj in the user's login shell is the `SHADOWED` readiness
-  blocker,** which asks the user to change their machine. Under this
-  decision, a jj outside Sculptor that is too old becomes a warning, as
-  described in [What is shared](#what-is-shared). The jj design records this
-  as decision 20 in [jujutsu.md](jujutsu.md).
 - **Only the repository jj routes name both versions** when Sculptor's jj
   cannot read a repository that a newer jj changed. Elsewhere, as when an agent
   starts in a jj workspace, jj's own message is shown.

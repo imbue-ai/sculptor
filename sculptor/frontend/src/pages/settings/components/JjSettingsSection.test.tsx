@@ -122,6 +122,7 @@ describe("JjSettingsSection", () => {
     await act(async () => {});
 
     expect(screen.getByText("jj in your terminal")).toBeInTheDocument();
+    expect(screen.getByText(/workspace terminals run it, while agents run the jj above/)).toBeInTheDocument();
     expect(screen.getByText("/opt/homebrew/bin/jj (jj 0.48.0)")).toBeInTheDocument();
     expect(screen.queryByTestId(ElementIds.JJ_OLDER_TERMINAL_JJ_WARNING)).not.toBeInTheDocument();
   });
