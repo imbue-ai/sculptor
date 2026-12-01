@@ -48,6 +48,8 @@ from sculptor.primitives.ids import WorkspaceID
 from sculptor.services.jj_availability import JjUnavailableError
 from sculptor.services.jj_availability import require_jj_available
 from sculptor.services.task_service.data_types import ServiceCollectionForTask
+from sculptor.services.user_config.user_config import get_user_config_instance
+from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.services.workspace_service.environment_manager.environments.local_agent_execution_environment import (
     LocalAgentExecutionEnvironment,
 )
@@ -78,7 +80,9 @@ from sculptor.tasks.handlers.run_agent.v1 import _run_agent_in_environment
 from sculptor.tasks.handlers.run_agent.v1 import _save_messages
 from sculptor.tasks.handlers.run_agent.v1 import _send_user_input_message
 from sculptor.tasks.handlers.run_agent.v1 import on_exception
+from sculptor.testing.jj_launch_environment import GitLaunchEnvironment
 from sculptor.testing.jj_launch_environment import JjLaunchEnvironment
+from sculptor.testing.jj_launch_environment import git_environment_with_sculptors_jj  # noqa: F401
 from sculptor.testing.jj_launch_environment import jj_environment_nested_in_git_repository  # noqa: F401
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
@@ -323,13 +327,17 @@ class _SigtermOnFirstPushAgent(DefaultAgentWrapper):
         return True
 
 
-def test_chat_agent_secrets_in_a_git_workspace_take_nothing_from_its_version_control(
+def test_chat_agent_secrets_in_a_git_workspace_take_nothing_from_its_version_control_while_sculptor_resolves_no_jj(
     local_task: Task,
     services: ServiceCollectionForTask,
     project: Project,
     environment: LocalEnvironment,
     test_settings: SculptorSettings,
 ) -> None:
+    config = get_user_config_instance()
+    set_user_config_instance(
+        config.model_copy(update={"dependency_paths": config.dependency_paths.model_copy(update={"jj": "CUSTOM"})})
+    )
     agent_env = LocalAgentExecutionEnvironment(
         environment=environment,
         task_id=local_task.object_id,
@@ -352,6 +360,39 @@ def test_chat_agent_secrets_in_a_git_workspace_take_nothing_from_its_version_con
         current_path=os.environ["PATH"],
         sculpt_dir=get_sculpt_bin_dir(executable_parent),
     )
+    assert {"GH_REPO", "GIT_CEILING_DIRECTORIES", "JJ_EDITOR"}.isdisjoint(secrets)
+
+
+def test_a_chat_agent_in_a_git_workspace_finds_sculptors_jj_first_while_sculptor_resolves_one(
+    local_task: Task,
+    services: ServiceCollectionForTask,
+    git_environment_with_sculptors_jj: GitLaunchEnvironment,  # noqa: F811
+    test_settings: SculptorSettings,
+) -> None:
+    launch = git_environment_with_sculptors_jj
+    agent_env = LocalAgentExecutionEnvironment(
+        environment=launch.environment,
+        task_id=local_task.object_id,
+        dependency_management_service=services.dependency_management_service,
+    )
+    git_project = Project(
+        object_id=launch.environment.project_id,
+        name="git project",
+        organization_reference=local_task.organization_reference,
+        user_git_repo_url=f"file://{launch.location.repo_path}",
+    )
+
+    secrets = _build_agent_secrets(
+        settings=test_settings,
+        task=local_task,
+        task_state=AgentTaskStateV2(workspace_id=WorkspaceID(launch.location.checkout_name)),
+        project=git_project,
+        environment=agent_env,
+        vcs=launch.vcs,
+    )
+
+    found_jj = shutil.which("jj", path=secrets["PATH"])
+    assert found_jj is not None and Path(found_jj).readlink() == launch.managed_jj
     assert {"GH_REPO", "GIT_CEILING_DIRECTORIES", "JJ_EDITOR"}.isdisjoint(secrets)
 
 

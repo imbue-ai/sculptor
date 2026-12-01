@@ -36,6 +36,8 @@ from sculptor.primitives.ids import WorkspaceID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
 from sculptor.services.task_service.data_types import ServiceCollectionForTask
 from sculptor.services.task_service.errors import UserPausedTaskError
+from sculptor.services.user_config.user_config import get_user_config_instance
+from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.services.workspace_service.default_implementation import DefaultWorkspaceService
 from sculptor.services.workspace_service.environment_manager.environments.local_agent_execution_environment import (
     LocalAgentExecutionEnvironment,
@@ -440,7 +442,14 @@ def test_registered_config_launch_command_is_written_on_spawn(
     test_root_concurrency_group: ConcurrencyGroup,
 ) -> None:
     """A registered agent's handler writes the stamped launch command into the
-    shell exactly once; plain terminal agents write nothing."""
+    shell exactly once; plain terminal agents write nothing.
+
+    Sculptor resolves no jj here, so the command puts nothing first on PATH.
+    """
+    config = get_user_config_instance()
+    set_user_config_instance(
+        config.model_copy(update={"dependency_paths": config.dependency_paths.model_copy(update={"jj": "CUSTOM"})})
+    )
     user_session_task = Task(
         object_id=TaskID(),
         organization_reference=project.organization_reference,

@@ -2,10 +2,11 @@
 
 Status: **decided** on 2026-11-23. It was revised on 2026-11-27 to settle
 what happens to existing users of the PATH fallback, and to cover a user's
-copy that is newer than Sculptor's. It binds every tool Sculptor manages,
-which today means Claude Code, pi and jj. The code does not follow it
-everywhere yet; [Where the code differs](#where-the-code-differs) lists the
-gaps known when it was written.
+copy that is newer than Sculptor's. It was revised again on 2026-12-01 to
+leave a workspace terminal's PATH to the user's profile. It binds every tool
+Sculptor manages, which today means Claude Code, pi and jj. The code does not
+follow it everywhere yet; [Where the code differs](#where-the-code-differs)
+lists the gaps known when it was written.
 
 ## The decision
 
@@ -29,10 +30,12 @@ The same four rules serve all three:
 
 1. **Inside Sculptor, the managed copy is the tool.** Sculptor's own calls, its
    agents, and every process it launches run the managed copy. That covers
-   chat agents, terminal agents, workspace terminals, setup commands and any
-   other command Sculptor runs for the user, in every kind of workspace. A
-   copy the user installed never shadows the managed one, whatever the user's
-   shell profile puts first on PATH.
+   chat agents, terminal agents, setup commands and any other command
+   Sculptor runs for the user, in every kind of workspace. A copy the user
+   installed never shadows the managed one there, whatever the user's shell
+   profile puts first on PATH. A workspace terminal is the user's own shell:
+   it starts with the managed copy first on PATH, and the user's profile may
+   put another copy first.
 2. **Outside Sculptor, the managed copy is invisible.** Sculptor never puts a
    managed copy on the user's own PATH, never edits their shell profile, and
    never installs into a system location. A user who wants Sculptor's copy
@@ -64,7 +67,15 @@ first on PATH when the process starts. A login shell's profile runs after that
 and can reorder PATH, through macOS `path_helper`, `~/.cargo/env`, or a version
 manager's activation script. So Sculptor puts the directory first again after
 the profile has run. Terminal agents (`with_path_prefixes_first`) and the setup
-command (`_reapply_path_prefixes`) already do this for jj.
+command (`_reapply_path_prefixes`) do this for jj.
+
+A workspace terminal does not. Putting the directory first again after an
+interactive shell's profile, without typing into the terminal or editing the
+user's files, needs a separate startup hook for each shell, and each hook
+changes how its shell starts. It would also protect little: the user's own
+terminal already runs their copy against the same repositories, which
+[What is shared](#what-is-shared) covers. So a workspace terminal starts with
+the directory first, and its profile may reorder PATH.
 
 The guarantee is that, in any process Sculptor launches, looking the tool's
 name up on PATH finds the copy Sculptor resolved. It does not override an
@@ -73,7 +84,8 @@ explicit choice the user makes inside a shell:
 - an absolute path, such as `~/.cargo/bin/jj`;
 - an alias or shell function that names another copy;
 - a per-directory version manager (direnv, mise, asdf) that rewrites PATH
-  after the shell has started.
+  after the shell has started;
+- in a workspace terminal, a login profile that puts another copy first.
 
 A probe can check the guarantee: it starts a shell the way each launch form
 does and asks which copy the name resolves to. A different answer is a bug in
@@ -137,8 +149,10 @@ The binaries are separate. The user's identity and data are not.
   Sculptor can raise a tool's version. Downgrading Sculptor can meet
   repositories written by a newer version.
 - **The same command can give different answers inside and outside
-  Sculptor.** `jj --version` in a workspace terminal shows the managed
-  version, while the user's own terminal shows theirs. That is intended.
+  Sculptor.** `jj --version` run by an agent shows the managed version,
+  while the user's own terminal shows theirs. A workspace terminal shows the
+  managed version too, unless the user's profile puts another copy first.
+  That is intended.
 - **`sculpt` follows the same idea.** Sculptor ships it rather than
   downloading it. `get_sculpt_bin_dir` gives launched processes a directory
   holding only this installation's `sculpt`, so that shell startup scripts
@@ -151,7 +165,8 @@ test the pinned version. Before the tool ships:
 
 - Sculptor's own calls resolve it to an absolute path through
   `resolve_binary_path`. Launched processes get its directory first on PATH,
-  put first again after the profile has run.
+  put first again after the profile has run everywhere but a workspace
+  terminal.
 - What it reads from the user (configuration, credentials) is known, and so
   is what it writes into places the user owns. The environment variables
   that keep everything else separate are known too. For example, a managed
@@ -165,17 +180,11 @@ test the pinned version. Before the tool ships:
 These gaps were found while writing this decision. The list is not
 exhaustive; a review of the codebase against this decision follows it.
 
-- **A workspace terminal the user opens runs whatever their profile puts
-  first.**
-  - For jj, an out-of-range copy found there is the `SHADOWED` readiness
-    blocker, which asks the user to change their machine.
-  - Under this decision, the terminal puts Sculptor's jj first again after
-    the profile has run, as terminal agents already do.
-  - A jj outside Sculptor that is too old becomes a warning, as described in
-    [What is shared](#what-is-shared). The jj design records this as decision
-    20 in [jujutsu.md](jujutsu.md).
-- **jj's directory (`jj-bin`) goes on PATH only in jj workspaces**, so a git
-  workspace's terminal runs the user's own jj.
+- **An out-of-range jj in the user's login shell is the `SHADOWED` readiness
+  blocker,** which asks the user to change their machine. Under this
+  decision, a jj outside Sculptor that is too old becomes a warning, as
+  described in [What is shared](#what-is-shared). The jj design records this
+  as decision 20 in [jujutsu.md](jujutsu.md).
 - **No code recognises a repository that a newer jj of the user's has left
   unreadable to Sculptor's jj.** So no error names both versions yet.
 

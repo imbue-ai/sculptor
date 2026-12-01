@@ -25,7 +25,7 @@ def make_workspace_vcs(
             | WorkspaceInitializationStrategy.CLONE
             | WorkspaceInitializationStrategy.WORKTREE
         ):
-            return GitWorkspaceVcs(initialization_strategy, runners.git, concurrency_group)
+            return GitWorkspaceVcs(initialization_strategy, runners.git, runners.jj, concurrency_group)
         case WorkspaceInitializationStrategy.JJ_WORKSPACE:
             return JjWorkspaceVcs(runners.jj, runners.git, read_jj_snapshot_max_new_file_size_mib)
         case _ as unreachable:

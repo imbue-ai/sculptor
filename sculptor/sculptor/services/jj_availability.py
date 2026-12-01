@@ -1,5 +1,5 @@
 """Why jj cannot be used right now, worded for the user from its readiness, the error that carries it, whether
-Sculptor's jj can still read a repository, and the step that lets a process launch in a jj workspace."""
+Sculptor's jj can still read a repository, and the steps that point a jj-bin at Sculptor's jj before a launch."""
 
 from pathlib import Path
 from typing import assert_never
@@ -10,6 +10,7 @@ from sculptor.interfaces.environments.agent_execution_environment import Depende
 from sculptor.interfaces.environments.errors import EnvironmentFailure
 from sculptor.services.dependency_management_service import DependencyManagementService
 from sculptor.services.jj_version import JJ_PINNED_VERSION
+from sculptor.utils.build import link_git_workspace_jj_bin
 from sculptor.utils.build import link_jj_bin
 from sculptor.web.data_types import JjAvailable
 from sculptor.web.data_types import JjNoIdentity
@@ -99,3 +100,15 @@ def prepare_jj_for_launch(dependency_management_service: DependencyManagementSer
     if binary is None:
         raise JjUnavailableError(_NOT_INSTALLED_REASON)
     link_jj_bin(Path(binary))
+
+
+def prepare_jj_for_git_workspace_launch(dependency_management_service: DependencyManagementService) -> None:
+    """Point git workspaces' jj-bin at the jj Sculptor resolves, checking no readiness; leave it while none resolves.
+
+    Run it right before launching a process in a git workspace, where jj gates
+    nothing: the process finds Sculptor's jj first while there is one, and the
+    user's own jj otherwise. The jj-bin of jj workspaces is left alone.
+    """
+    binary = dependency_management_service.resolve_binary_path(Dependency.JJ)
+    if binary is not None:
+        link_git_workspace_jj_bin(Path(binary))

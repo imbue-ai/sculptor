@@ -93,15 +93,38 @@ def get_jj_bin_dir() -> Path:
     return get_internal_folder() / "jj-bin"
 
 
+def get_git_workspace_jj_bin_dir() -> Path:
+    """Return the directory, under the internal folder, that holds only the ``jj`` symlink git workspaces get.
+
+    Processes launched in git workspaces get it at the front of PATH while
+    Sculptor resolves a jj. Its link follows whichever jj resolves, without
+    the readiness check a jj workspace's launch needs, so it is kept apart
+    from ``get_jj_bin_dir()``: a git launch never changes which jj a running
+    jj-workspace process finds. ``link_git_workspace_jj_bin`` keeps it.
+    """
+    return get_internal_folder() / "git-workspace-jj-bin"
+
+
 def link_jj_bin(jj_binary: Path) -> None:
     """Point the ``jj`` symlink in ``get_jj_bin_dir()`` at ``jj_binary``.
 
-    A changed ``jj_binary`` replaces the link in one rename, so a concurrent
-    PATH lookup never finds it missing. Nothing removes the link: a jj that
-    later becomes unusable is refused at the next launch, before any process
-    could run it.
+    Nothing removes the link: a jj that later becomes unusable is refused at
+    the next launch, before any process could run it.
     """
-    jj_bin_dir = get_jj_bin_dir()
+    _link_jj_in(get_jj_bin_dir(), jj_binary)
+
+
+def link_git_workspace_jj_bin(jj_binary: Path) -> None:
+    """Point the ``jj`` symlink in ``get_git_workspace_jj_bin_dir()`` at ``jj_binary``."""
+    _link_jj_in(get_git_workspace_jj_bin_dir(), jj_binary)
+
+
+def _link_jj_in(jj_bin_dir: Path, jj_binary: Path) -> None:
+    """Point the ``jj`` symlink in ``jj_bin_dir`` at ``jj_binary``.
+
+    A changed ``jj_binary`` replaces the link in one rename, so a concurrent
+    PATH lookup never finds it missing.
+    """
     jj_bin_dir.mkdir(parents=True, exist_ok=True)
     jj_link = jj_bin_dir / "jj"
     if jj_link.is_symlink() and jj_link.readlink() == jj_binary:

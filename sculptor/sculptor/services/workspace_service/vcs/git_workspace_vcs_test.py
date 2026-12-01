@@ -28,6 +28,8 @@ from sculptor.services.workspace_service.vcs.errors import VcsCommandError
 from sculptor.services.workspace_service.vcs.git_cli import GitCli
 from sculptor.services.workspace_service.vcs.git_workspace_vcs import DEFAULT_GIT_WORKSPACE_SETUP_COMMAND
 from sculptor.services.workspace_service.vcs.git_workspace_vcs import GitWorkspaceVcs
+from sculptor.testing.workspace_vcs import make_test_jj_cli
+from sculptor.utils.build import get_git_workspace_jj_bin_dir
 
 _CHECKOUT_NAME = uuid4().hex
 
@@ -75,17 +77,32 @@ def _record_git_arguments(directory: Path) -> Path:
 
 @pytest.fixture
 def worktree_vcs(git_cli: GitCli, test_root_concurrency_group: ConcurrencyGroup) -> GitWorkspaceVcs:
-    return GitWorkspaceVcs(WorkspaceInitializationStrategy.WORKTREE, git_cli, test_root_concurrency_group)
+    return GitWorkspaceVcs(
+        WorkspaceInitializationStrategy.WORKTREE,
+        git_cli,
+        make_test_jj_cli(test_root_concurrency_group),
+        test_root_concurrency_group,
+    )
 
 
 @pytest.fixture
 def clone_vcs(git_cli: GitCli, test_root_concurrency_group: ConcurrencyGroup) -> GitWorkspaceVcs:
-    return GitWorkspaceVcs(WorkspaceInitializationStrategy.CLONE, git_cli, test_root_concurrency_group)
+    return GitWorkspaceVcs(
+        WorkspaceInitializationStrategy.CLONE,
+        git_cli,
+        make_test_jj_cli(test_root_concurrency_group),
+        test_root_concurrency_group,
+    )
 
 
 @pytest.fixture
 def in_place_vcs(git_cli: GitCli, test_root_concurrency_group: ConcurrencyGroup) -> GitWorkspaceVcs:
-    return GitWorkspaceVcs(WorkspaceInitializationStrategy.IN_PLACE, git_cli, test_root_concurrency_group)
+    return GitWorkspaceVcs(
+        WorkspaceInitializationStrategy.IN_PLACE,
+        git_cli,
+        make_test_jj_cli(test_root_concurrency_group),
+        test_root_concurrency_group,
+    )
 
 
 @pytest.fixture
@@ -220,7 +237,9 @@ def test_create_checkout_names_the_location_as_the_spec_does(
     git_repo: Path,
     tmp_path: Path,
 ) -> None:
-    vcs = GitWorkspaceVcs(initialization_strategy, git_cli, test_root_concurrency_group)
+    vcs = GitWorkspaceVcs(
+        initialization_strategy, git_cli, make_test_jj_cli(test_root_concurrency_group), test_root_concurrency_group
+    )
     destination = tmp_path / "env" / "code"
     destination.parent.mkdir()
     checkout_name = uuid4().hex
@@ -809,8 +828,22 @@ def test_get_pull_request_refs_names_the_branch_the_target_is_on_its_remote_as_t
     assert read_base(None) is None
 
 
-def test_agent_environment_adds_nothing_for_git(worktree_vcs: GitWorkspaceVcs, worktree: CheckoutLocation) -> None:
+def test_agent_environment_adds_nothing_for_git_while_sculptor_resolves_no_jj(
+    worktree_vcs: GitWorkspaceVcs, worktree: CheckoutLocation
+) -> None:
+    set_user_config_instance(
+        get_default_user_config_instance().model_copy(update={"dependency_paths": DependencyPaths(jj="CUSTOM")})
+    )
+
     assert worktree_vcs.agent_environment(worktree) == AgentVcsEnvironment()
+
+
+def test_agent_environment_puts_the_git_workspace_jj_bin_first_while_sculptor_resolves_a_jj(
+    jj_resolved_to_the_pinned_binary: None, worktree_vcs: GitWorkspaceVcs, worktree: CheckoutLocation
+) -> None:
+    assert worktree_vcs.agent_environment(worktree) == AgentVcsEnvironment(
+        path_prefixes=(get_git_workspace_jj_bin_dir(),)
+    )
 
 
 def test_compute_change_fingerprint_changes_with_edits_and_commits(

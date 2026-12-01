@@ -85,7 +85,7 @@ Defined in the detailed design, section D11.
 
 Decisions 1 to 7 were taken on 2026-10-28, 8 to 18 on 2026-11-03, 19 on
 2026-11-11, and 20 on 2026-11-23; 16 and 19 were revised on 2026-11-13, and
-20 on 2026-11-27. All are binding.
+20 on 2026-11-27 and 2026-12-01. All are binding.
 
 1. **The minimum jj version is the pinned version.** Decided at 0.46.0; the
    pin moved to 0.47.1 with PR #504 on 2026-11-11, so the floor is 0.47.1
@@ -184,9 +184,12 @@ Decisions 1 to 7 were taken on 2026-10-28, 8 to 18 on 2026-11-03, 19 on
     Sculptor](managed_tools.md) to jj.
     - With jj set to Managed, Sculptor and every process it launches run the
       managed jj when they run `jj` by name. That holds in jj and git
-      workspaces alike, whatever the user's shell profile puts first on PATH.
-    - Workspace terminals put Sculptor's jj first again after the profile has
-      run, as terminal agents and the setup command already do.
+      workspaces alike, whatever the user's shell profile puts first on PATH,
+      except in a workspace terminal.
+    - A workspace terminal is the user's own shell. Sculptor puts its jj
+      first on PATH when the shell starts, and the user's profile may put
+      another jj first after that. That jj is the user's own, like one they
+      run outside Sculptor (revised 2026-12-01).
     - Managed never falls back to a jj on PATH. Without a managed copy, jj is
       not installed.
     - That holds for a user whose Managed jj used to run a jj found on PATH.
@@ -516,12 +519,11 @@ changes and removed when jj is unresolvable. It is prepended at the four
 launch sites: chat agents, terminal agents, workspace terminals, and the
 setup-command subprocess. Sculptor's own calls use the absolute path.
 
-Decision 20 (2026-11-23) revised this paragraph in two ways:
-
-- jj-bin is prepended in every workspace. It was prepended only in jj
-  workspaces.
-- It is put first again after a login profile has run. Workspace terminals
-  did not re-apply it.
+Decision 20 (2026-11-23) revised this paragraph: jj-bin is prepended in every
+workspace. It was prepended only in jj workspaces. The revision also had
+workspace terminals put jj-bin first again after a login profile has run;
+that was withdrawn on 2026-12-01, because a workspace terminal is the user's
+own shell.
 
 **Environment.** `GH_REPO` as in D5 (never forced over a user's own value in
 terminals). `JJ_EDITOR=false` for chat agents only, so an editor-invoking jj
@@ -1032,6 +1034,12 @@ Where the code differs from sections D1 to D12, and why:
   `agent_environment`, which PR polling calls on every poll, so one slow
   readiness probe in a poller could remove the link under running agents.
   Nothing removes the link now; it is only replaced.
+- **Git workspaces have a `jj-bin` of their own (D6).**
+  `git-workspace-jj-bin` goes on PATH in a git workspace while Sculptor
+  resolves a jj. The same gate links it, through
+  `prepare_jj_for_git_workspace_launch`, to whichever jj resolves, with no
+  readiness check, since jj never stops a git workspace. It is not `jj-bin`,
+  so a git launch never changes which jj a running jj-workspace process finds.
 - **A login profile can reorder PATH after Sculptor sets it (D6).** macOS
   `path_helper` moves `/etc/paths.d` entries (Homebrew) to the front, and a
   cargo profile prepends `~/.cargo/bin`. A newer jj winning is harmless; one
@@ -1105,9 +1113,8 @@ Where the code differs from sections D1 to D12, and why:
   resolving `sculptor <path>`) calls `probe_jj_readiness()`, which always
   runs jj, so a stale "available" cannot let a write through.
 - **Decision 20 is not built yet (2026-11-23).** As built:
-  - jj-bin is on PATH only in jj workspaces.
-  - A workspace terminal the user opens runs whatever the profile puts first,
-    and an out-of-range jj there is the `SHADOWED` blocker described below.
+  - An out-of-range jj in the user's login shell is the `SHADOWED` blocker
+    described below.
   - Nothing recognises a repository that a newer jj of the user's has left
     unreadable to Sculptor's jj.
 

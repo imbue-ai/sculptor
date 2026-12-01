@@ -146,8 +146,12 @@ class JjCli:
             command=tuple(command), returncode=result.returncode, stdout=result.stdout, stderr=result.stderr
         )
 
+    def find_binary(self) -> str | None:
+        """The jj binary Sculptor resolves; None while it resolves none."""
+        return self._resolve_binary_path(Dependency.JJ)
+
     def _resolve_binary(self) -> str:
-        binary = self._resolve_binary_path(Dependency.JJ)
+        binary = self.find_binary()
         if binary is None:
             raise VcsBinaryNotFoundError("jj binary not found", command=(), returncode=None, stdout="", stderr="")
         return binary
