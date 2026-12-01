@@ -29,7 +29,6 @@ from sculptor.primitives.ids import WorkspaceID
 from sculptor.services.data_model_service.api import CompletedTransaction
 from sculptor.services.task_service.api import TaskMessageContainer
 from sculptor.services.terminal_agent_registry.registry import TerminalAgentRegistration
-from sculptor.services.voice_models import VoiceModelDevice
 from sculptor.services.voice_models import VoiceModelEngineId
 from sculptor.services.workspace_service.vcs.data_types import GitOperationResult
 from sculptor.state.chat_state import AskUserQuestionData
@@ -837,11 +836,10 @@ class InstallProgress(SerializableModel):
 
 
 class VoiceModelStatus(SerializableModel):
-    """What this machine holds of the voice model one engine runs on one device, which a page downloads by itself."""
+    """What this machine holds of one engine's voice model, which a page downloads by itself."""
 
     engine_id: VoiceModelEngineId
-    device: VoiceModelDevice
-    # Every file the engine loads on the device is downloaded and checked.
+    # Every file the engine loads is downloaded and checked.
     is_installed: bool
     # The bytes an install would download now: only the files not already here,
     # so 0 once installed.
@@ -853,10 +851,9 @@ class VoiceModelStatus(SerializableModel):
 
 
 class InstallVoiceModelRequest(SerializableModel):
-    """Download the voice model one engine runs on one device."""
+    """Download one engine's voice model."""
 
     engine_id: VoiceModelEngineId
-    device: VoiceModelDevice
 
 
 class BinaryMode(UpperCaseStrEnum):
@@ -1150,8 +1147,8 @@ class DependenciesStatus(SerializableModel):
     # a workspace terminal. None when the shell runs Sculptor's jj, or when jj is not otherwise ready.
     # It can be older than the rest of the status, since not every computation asks the shell.
     login_shell_jj: LoginShellJj | None = None
-    # The renderer's speech-to-text models, one entry per engine on each device
-    # it runs on; a page downloads only the one it dictates with.
+    # The renderer's speech-to-text models, one entry per engine; a page
+    # downloads only the one it dictates with.
     voice_models: tuple[VoiceModelStatus, ...]
 
 

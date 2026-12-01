@@ -18,7 +18,7 @@ import type { SpeechModelOptions } from "./speechModel.ts";
 import { SpeechEngineLoadError, SpeechEngineLostError, SpeechModelDownloadError } from "./speechModelErrors.ts";
 
 const FRAME_SAMPLES = 512;
-const OPTIONS: SpeechModelOptions = { engineId: "moonshine-base", preferredDevice: undefined };
+const OPTIONS: SpeechModelOptions = { engineId: "moonshine-base" };
 
 type Job = { audio: Float32Array; resolve: (text: string) => void; reject: (error: Error) => void };
 

@@ -1,6 +1,6 @@
 /**
- * Whether a page can offer dictation at all (an unsupported device or browser hides the mic), and the engine and
- * device it runs for its kind of device.
+ * Whether a page can offer dictation at all (an unsupported device or browser hides the mic), and the engine it
+ * runs for its kind of device.
  */
 
 import type { DeviceClass } from "./engines.ts";
@@ -39,12 +39,9 @@ export const describeHost = (host: HostLike = globalThis as HostLike): Dictation
 export const isDictationSupported = (host: DictationHost): boolean =>
   host.isSecureContext && host.hasMicrophoneApi && host.hasAudioWorklet && host.hasWebAssembly && host.hasWorkers;
 
-/** The dictation a page runs: the engine for its kind of device, on WebAssembly on a touch device (its quantized
- *  weights take a third of the memory of WebGPU's full-precision ones, which is what a phone's browser has to
- *  spare) and on the device the page picks elsewhere. */
+/** The dictation a page runs: the engine for its kind of device. */
 export const pageDictationOptions = (deviceClass: DeviceClass): SpeechModelOptions => ({
   engineId: engineForDeviceClass(deviceClass).id,
-  preferredDevice: deviceClass === "touch" ? "wasm" : undefined,
 });
 
 const TOUCH_MEDIA_QUERY = "(pointer: coarse)";

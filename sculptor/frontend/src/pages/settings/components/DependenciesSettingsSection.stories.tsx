@@ -28,11 +28,10 @@ const optionalCliNotInstalled: DependencyInfo = {
   isVersionInRange: null,
 };
 
-// Not downloaded yet, whichever device the browser showing the story picks.
+// Not downloaded yet, whichever kind of device the browser showing the story is.
 const voiceModelsNotDownloaded: DependenciesStatus["voiceModels"] = [
-  { engineId: "moonshine-base", device: "webgpu", isInstalled: false, downloadSizeBytes: 253_256_336 },
-  { engineId: "moonshine-base", device: "wasm", isInstalled: false, downloadSizeBytes: 69_238_143 },
-  { engineId: "moonshine-tiny", device: "wasm", isInstalled: false, downloadSizeBytes: 34_407_156 },
+  { engineId: "moonshine-base", isInstalled: false, downloadSizeBytes: 69_238_143 },
+  { engineId: "moonshine-tiny", isInstalled: false, downloadSizeBytes: 34_407_156 },
 ];
 
 const jjNotInstalled: JjReadiness = { blocker: "NOT_INSTALLED" };

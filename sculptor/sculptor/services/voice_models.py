@@ -7,14 +7,12 @@ dictates, verifies each file against the sha256 pinned here, keeps it like other
 managed dependencies, and serves it to the renderer over local HTTP
 (``GET /api/v1/voice-models/{path}``).
 
-An engine is pinned as the files every device loads (its configuration and
-tokenizer) and one set of weights per device it runs on: Moonshine Base at full
-precision for WebGPU and quantized for WebAssembly, and Moonshine Tiny quantized
-for the WebAssembly that phones and tablets run, where its weights fit the memory
-a phone's browser gives a page. A device downloads only what it runs
-(``VoiceModelsPin.files_for``): most people dictate from one kind of device only,
-and a download sized for every device would make them all wait for weights they
-never load.
+Every engine runs on the CPU, through WebAssembly, from its 8-bit quantized
+weights: Moonshine Base on desktops, and Moonshine Tiny on phones and tablets,
+where its weights fit the memory a phone's browser gives a page. A device
+downloads only the engine it runs (``VoiceModelsPin.files_for``): most people
+dictate from one kind of device only, and a download sized for every device
+would make them all wait for weights they never load.
 
 Voice models are deliberately NOT a ``Dependency`` enum member: that enum is
 the agent-execution-environment tool vocabulary (``get_tool_binary_path``),
@@ -35,9 +33,8 @@ from sculptor.foundation.pydantic_serialization import FrozenModel
 VOICE_MODELS_TOOL_NAME = "VOICE_MODELS"
 
 # The renderer's engine registry (``frontend/src/common/voice/engines.ts``) names
-# the same engines and devices.
+# the same engines.
 VoiceModelEngineId = Literal["moonshine-base", "moonshine-tiny"]
-VoiceModelDevice = Literal["webgpu", "wasm"]
 
 
 class VoiceModelFile(FrozenModel):
@@ -49,26 +46,11 @@ class VoiceModelFile(FrozenModel):
     size_bytes: int = Field(description="Expected size of the file in bytes")
 
 
-class VoiceModelVariantId(FrozenModel):
-    """An engine on a device: what a page dictates with, and so what one download is for."""
-
-    engine_id: VoiceModelEngineId
-    device: VoiceModelDevice
-
-
-class VoiceModelVariant(FrozenModel):
-    """An engine's weights for one device."""
-
-    device: VoiceModelDevice
-    files: tuple[VoiceModelFile, ...]
-
-
 class VoiceModelEngine(FrozenModel):
-    """A speech engine: the files every device loads, and the weights for each device it runs on."""
+    """A speech engine's files: its configuration, its tokenizer and its 8-bit weights."""
 
     engine_id: VoiceModelEngineId
-    shared_files: tuple[VoiceModelFile, ...]
-    variants: tuple[VoiceModelVariant, ...]
+    files: tuple[VoiceModelFile, ...]
 
 
 class VoiceModelsPin(FrozenModel):
@@ -80,31 +62,16 @@ class VoiceModelsPin(FrozenModel):
     @property
     def files(self) -> tuple[VoiceModelFile, ...]:
         """Every pinned file."""
-        engine_files = (
-            file
-            for engine in self.engines
-            for file in (*engine.shared_files, *(file for variant in engine.variants for file in variant.files))
-        )
-        return (*self.detector_files, *engine_files)
+        return (*self.detector_files, *(file for engine in self.engines for file in engine.files))
 
     @property
-    def variant_files(self) -> Mapping[VoiceModelVariantId, tuple[VoiceModelFile, ...]]:
-        """What dictating with each engine on each device it runs on loads: the detector, the engine's shared
-        files and its weights for the device."""
-        return {
-            VoiceModelVariantId(engine_id=engine.engine_id, device=variant.device): (
-                *self.detector_files,
-                *engine.shared_files,
-                *variant.files,
-            )
-            for engine in self.engines
-            for variant in engine.variants
-        }
+    def engine_files(self) -> Mapping[VoiceModelEngineId, tuple[VoiceModelFile, ...]]:
+        """What dictating with each engine loads: the detector's files and the engine's own."""
+        return {engine.engine_id: (*self.detector_files, *engine.files) for engine in self.engines}
 
-    def files_for(self, variant_id: VoiceModelVariantId) -> tuple[VoiceModelFile, ...] | None:
-        """What dictating with an engine on a device loads; None when the pin has no weights for that engine on
-        that device."""
-        return self.variant_files.get(variant_id)
+    def files_for(self, engine_id: VoiceModelEngineId) -> tuple[VoiceModelFile, ...] | None:
+        """What dictating with an engine loads; None when the pin has no such engine."""
+        return self.engine_files.get(engine_id)
 
 
 _MOONSHINE_BASE_REPO = "onnx-community/moonshine-base-ONNX"
@@ -152,7 +119,7 @@ VOICE_MODELS_PIN = VoiceModelsPin(
     engines=(
         VoiceModelEngine(
             engine_id="moonshine-base",
-            shared_files=(
+            files=(
                 _moonshine_base_file(
                     "config.json",
                     sha256="fab7241d1e9fc6c2370c4c6dfb5da79bb54d67ed9ab6b507ac51d29d2abe01d1",
@@ -178,43 +145,21 @@ VOICE_MODELS_PIN = VoiceModelsPin(
                     sha256="fa43a7017ef85cd1d0fba0d9aae77c8adb16990ae6f11115631f41ec5d8aa679",
                     size_bytes=128,
                 ),
-            ),
-            variants=(
-                VoiceModelVariant(
-                    device="webgpu",
-                    files=(
-                        _moonshine_base_file(
-                            "onnx/encoder_model.onnx",
-                            sha256="153e128e7abd64a74ee47f2c3f585c3171c4d46cbb368b032827934c4e01e779",
-                            size_bytes=80818781,
-                        ),
-                        _moonshine_base_file(
-                            "onnx/decoder_model_merged.onnx",
-                            sha256="58778763ca8438963190244d6b26572bdca2cedec56a4b91e828f3f2d69ef3c5",
-                            size_bytes=166211345,
-                        ),
-                    ),
+                _moonshine_base_file(
+                    "onnx/encoder_model_quantized.onnx",
+                    sha256="1dd9ab0a7f987113d30affcba5a068d11c8f90fa0223caa3e491ade431ad9751",
+                    size_bytes=20513063,
                 ),
-                VoiceModelVariant(
-                    device="wasm",
-                    files=(
-                        _moonshine_base_file(
-                            "onnx/encoder_model_quantized.onnx",
-                            sha256="1dd9ab0a7f987113d30affcba5a068d11c8f90fa0223caa3e491ade431ad9751",
-                            size_bytes=20513063,
-                        ),
-                        _moonshine_base_file(
-                            "onnx/decoder_model_merged_quantized.onnx",
-                            sha256="cc9f3cd6698a369c6008b41aa60aa3fb3322e7f03c9bdf19d8e6b7200afca4f3",
-                            size_bytes=42498870,
-                        ),
-                    ),
+                _moonshine_base_file(
+                    "onnx/decoder_model_merged_quantized.onnx",
+                    sha256="cc9f3cd6698a369c6008b41aa60aa3fb3322e7f03c9bdf19d8e6b7200afca4f3",
+                    size_bytes=42498870,
                 ),
             ),
         ),
         VoiceModelEngine(
             engine_id="moonshine-tiny",
-            shared_files=(
+            files=(
                 _moonshine_tiny_file(
                     "config.json",
                     sha256="558e1e02069137c796ace1e50c48d8fe451f04a295929138e6bea885517f0edb",
@@ -240,22 +185,15 @@ VOICE_MODELS_PIN = VoiceModelsPin(
                     sha256="fa43a7017ef85cd1d0fba0d9aae77c8adb16990ae6f11115631f41ec5d8aa679",
                     size_bytes=128,
                 ),
-            ),
-            variants=(
-                VoiceModelVariant(
-                    device="wasm",
-                    files=(
-                        _moonshine_tiny_file(
-                            "onnx/encoder_model_quantized.onnx",
-                            sha256="c6fc4b7bc5af75c0591fd157a1f3829b533d18e9769a888fd95a62e470dd4f4a",
-                            size_bytes=7937661,
-                        ),
-                        _moonshine_tiny_file(
-                            "onnx/decoder_model_merged_quantized.onnx",
-                            sha256="eed87831c3a6103534aae7d47a5d485025c659a1323901513961c39fe8a1a367",
-                            size_bytes=20243286,
-                        ),
-                    ),
+                _moonshine_tiny_file(
+                    "onnx/encoder_model_quantized.onnx",
+                    sha256="c6fc4b7bc5af75c0591fd157a1f3829b533d18e9769a888fd95a62e470dd4f4a",
+                    size_bytes=7937661,
+                ),
+                _moonshine_tiny_file(
+                    "onnx/decoder_model_merged_quantized.onnx",
+                    sha256="eed87831c3a6103534aae7d47a5d485025c659a1323901513961c39fe8a1a367",
+                    size_bytes=20243286,
                 ),
             ),
         ),

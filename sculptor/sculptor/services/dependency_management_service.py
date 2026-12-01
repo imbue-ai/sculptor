@@ -49,8 +49,8 @@ from sculptor.services.managed_tools import get_managed_tools
 from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.voice_models import VOICE_MODELS_PIN
 from sculptor.services.voice_models import VOICE_MODELS_TOOL_NAME
+from sculptor.services.voice_models import VoiceModelEngineId
 from sculptor.services.voice_models import VoiceModelFile
-from sculptor.services.voice_models import VoiceModelVariantId
 from sculptor.services.voice_models import find_voice_model_file
 from sculptor.services.workspace_service.environment_manager.env_file_parser import parse_env_file
 from sculptor.services.workspace_service.environment_manager.environments.spawned_pty_process import TERMINAL_TYPE
@@ -389,15 +389,15 @@ def _remove_unpinned_voice_model_files() -> None:
 
 
 def _install_progress_of(
-    variant_id: VoiceModelVariantId,
-    queue: Sequence[VoiceModelVariantId],
+    engine_id: VoiceModelEngineId,
+    queue: Sequence[VoiceModelEngineId],
     running_progress: InstallProgress | None,
     download_size_bytes: int,
 ) -> InstallProgress | None:
     """An install's progress: what the running one's download reports, and none of its bytes yet for one waiting."""
-    if variant_id not in queue:
+    if engine_id not in queue:
         return None
-    if variant_id == queue[0] and running_progress is not None:
+    if engine_id == queue[0] and running_progress is not None:
         return running_progress
     return InstallProgress(tool=VOICE_MODELS_TOOL_NAME, bytes_downloaded=0, total_bytes=download_size_bytes)
 
@@ -412,9 +412,9 @@ class VoiceModelsInstaller:
     downloads, and the notifier/status pipeline — are injected; every piece of
     state the installer owns is guarded by its own single lock.
 
-    An install is for one engine on one device, the one a page dictates with. They
-    run one at a time on one thread, in the order asked for, so a page asking for
-    another engine or device while one downloads waits its turn.
+    An install is for one engine, the one a page dictates with. They run one at a
+    time on one thread, in the order asked for, so a page asking for another engine
+    while one downloads waits its turn.
     """
 
     def __init__(
@@ -434,9 +434,9 @@ class VoiceModelsInstaller:
         self._notify_observers = notify_observers
         self._lock = threading.Lock()
         # Asked for and not finished, in the order asked; the first is the one downloading.
-        self._queue: list[VoiceModelVariantId] = []
+        self._queue: list[VoiceModelEngineId] = []
         self._progress: InstallProgress | None = None
-        self._error_by_variant: dict[VoiceModelVariantId, str] = {}
+        self._error_by_engine: dict[VoiceModelEngineId, str] = {}
         self._is_thread_running = False
         self._thread: ObservableThread | None = None
 
@@ -451,32 +451,31 @@ class VoiceModelsInstaller:
             return self._thread
 
     def build_statuses(self) -> tuple[VoiceModelStatus, ...]:
-        """Build the status of every engine on every device it runs on.
+        """Build the status of every engine.
 
         Data files rather than a binary, so there is no path, mode, or version
-        probe: installed means every file the engine loads on the device is kept.
+        probe: installed means every file the engine loads is kept.
         """
         with self._lock:
             queue = tuple(self._queue)
             progress = self._progress
-            error_by_variant = dict(self._error_by_variant)
+            error_by_engine = dict(self._error_by_engine)
         statuses: list[VoiceModelStatus] = []
-        for variant_id, files in VOICE_MODELS_PIN.variant_files.items():
+        for engine_id, files in VOICE_MODELS_PIN.engine_files.items():
             download_size_bytes = _voice_model_download_size_bytes(files)
             statuses.append(
                 VoiceModelStatus(
-                    engine_id=variant_id.engine_id,
-                    device=variant_id.device,
+                    engine_id=engine_id,
                     is_installed=all(_is_voice_model_file_kept(file) for file in files),
                     download_size_bytes=download_size_bytes,
-                    install_progress=_install_progress_of(variant_id, queue, progress, download_size_bytes),
-                    install_error=error_by_variant.get(variant_id),
+                    install_progress=_install_progress_of(engine_id, queue, progress, download_size_bytes),
+                    install_error=error_by_engine.get(engine_id),
                 )
             )
         return tuple(statuses)
 
-    def install(self, variant_id: VoiceModelVariantId) -> InstallResult:
-        """Ask for the voice model one engine runs on one device.
+    def install(self, engine_id: VoiceModelEngineId) -> InstallResult:
+        """Ask for the voice model of one engine.
 
         Fire-and-forget like the tool installs: the files come from the static
         in-repo pin (no resolution step), so this only queues the install and
@@ -485,18 +484,15 @@ class VoiceModelsInstaller:
         """
         if self._stop_requested.is_set():
             return InstallResult(success=False, error="Service is shutting down")
-        if VOICE_MODELS_PIN.files_for(variant_id) is None:
-            return InstallResult(
-                success=False,
-                error=f"No voice model is pinned for {variant_id.engine_id} on {variant_id.device}",
-            )
+        if VOICE_MODELS_PIN.files_for(engine_id) is None:
+            return InstallResult(success=False, error=f"No voice model is pinned for {engine_id}")
 
         with self._lock:
-            if variant_id in self._queue:
+            if engine_id in self._queue:
                 return InstallResult(success=True, in_progress=True)
             # Asking again clears the error from a prior attempt.
-            self._error_by_variant.pop(variant_id, None)
-            self._queue.append(variant_id)
+            self._error_by_engine.pop(engine_id, None)
+            self._queue.append(engine_id)
             is_thread_needed = not self._is_thread_running
             self._is_thread_running = True
 
@@ -517,14 +513,14 @@ class VoiceModelsInstaller:
                     self._queue.clear()
                     self._is_thread_running = False
                     return
-                variant_id = self._queue[0]
+                engine_id = self._queue[0]
                 self._progress = None
-            error = self._install(variant_id)
+            error = self._install(engine_id)
             with self._lock:
                 self._queue.pop(0)
                 self._progress = None
                 if error is not None:
-                    self._error_by_variant[variant_id] = error
+                    self._error_by_engine[engine_id] = error
             # Best-effort push, skipped under shutdown for the same reasons as
             # _run_managed_install_download.
             if not self._stop_requested.is_set():
@@ -533,9 +529,9 @@ class VoiceModelsInstaller:
                 except InvalidConcurrencyGroupStateError:
                     logger.debug("Skipping status notify: concurrency group is exiting")
 
-    def _install(self, variant_id: VoiceModelVariantId) -> str | None:
-        """Install one engine on one device: the error to report, or None once it is installed."""
-        files = VOICE_MODELS_PIN.variant_files[variant_id]
+    def _install(self, engine_id: VoiceModelEngineId) -> str | None:
+        """Install one engine: the error to report, or None once it is installed."""
+        files = VOICE_MODELS_PIN.engine_files[engine_id]
         try:
             # Serialize with any tool install via the shared install lock.
             with self._install_lock:
@@ -544,9 +540,7 @@ class VoiceModelsInstaller:
             logger.opt(exception=True).warning("Background install failed")
             return f"Installation failed: {e}"
         if result.success:
-            logger.info(
-                "Background install of the {} voice model on {} succeeded", variant_id.engine_id, variant_id.device
-            )
+            logger.info("Background install of the {} voice model succeeded", engine_id)
             return None
         logger.info("Background install failed: {}", result.error)
         return result.error or "Installation failed"
@@ -565,7 +559,7 @@ class VoiceModelsInstaller:
         files: Sequence[VoiceModelFile],
         progress_callback: Callable[[int, int | None], None],
     ) -> InstallResult:
-        """Download -> verify -> keep flow for the files one engine loads on one device.
+        """Download -> verify -> keep flow for the files one engine loads.
 
         Each file is downloaded into a staging dir and verified against its pinned
         sha256, then renamed into the store under that sha256. A file already kept
@@ -1951,9 +1945,9 @@ class DependencyManagementService(Service):
                 except InvalidConcurrencyGroupStateError:
                     logger.debug("Skipping status notify: concurrency group is exiting")
 
-    def install_voice_model(self, variant_id: VoiceModelVariantId) -> InstallResult:
-        """Trigger installation of the voice model one engine runs on one device (see VoiceModelsInstaller)."""
-        return self._get_voice_models_installer().install(variant_id)
+    def install_voice_model(self, engine_id: VoiceModelEngineId) -> InstallResult:
+        """Trigger installation of one engine's voice model (see VoiceModelsInstaller)."""
+        return self._get_voice_models_installer().install(engine_id)
 
     def _download_file_verified(
         self,
@@ -2122,6 +2116,10 @@ class DependencyManagementService(Service):
         voice_models_dir = _get_voice_models_dir()
         if voice_models_dir.is_dir():
             _remove_stale_temp_dirs(voice_models_dir)
+        # A change to the pin can leave every file it still lists in place, so no
+        # install comes along to drop the ones it stopped listing.
+        if _get_voice_model_files_dir().is_dir():
+            _remove_unpinned_voice_model_files()
 
 
 def _remove_stale_temp_dirs(artifact_dir: Path) -> None:

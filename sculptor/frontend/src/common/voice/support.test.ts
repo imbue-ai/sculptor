@@ -22,10 +22,8 @@ describe("dictation support", () => {
     expect(isDictationSupported(describeHost({}))).toBe(false);
   });
 
-  it("dictates with the desktop's engine on a desktop, and the lighter one on WebAssembly on a touch device", () => {
-    expect(pageDictationOptions("desktop")).toEqual({ engineId: "moonshine-base", preferredDevice: undefined });
-    // A phone or tablet runs WebAssembly's quantized weights even where it has WebGPU: a third of the memory,
-    // which is what a phone's browser has to spare.
-    expect(pageDictationOptions("touch")).toEqual({ engineId: "moonshine-tiny", preferredDevice: "wasm" });
+  it("dictates with the desktop's engine on a desktop, and the lighter one on a touch device", () => {
+    expect(pageDictationOptions("desktop")).toEqual({ engineId: "moonshine-base" });
+    expect(pageDictationOptions("touch")).toEqual({ engineId: "moonshine-tiny" });
   });
 });

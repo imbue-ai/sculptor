@@ -11,7 +11,7 @@ import { findVoiceModelStatus } from "~/common/voice/voiceModelDownload";
 export type VoiceModelsInstall = {
   /** Whether this page can dictate at all; there is no voice model to download where it cannot. */
   isOffered: boolean;
-  /** What the backend holds of the model this page dictates with; undefined until the page has picked its device. */
+  /** What the backend holds of the model this page dictates with; undefined until the backend has said. */
   status: VoiceModelStatus | undefined;
   isInstalled: boolean;
   /** True while an install runs, whether kicked off from this mount or observed
@@ -27,7 +27,7 @@ export type VoiceModelsInstall = {
 
 /**
  * Owns the download of the voice model this page dictates with (the engine for its
- * kind of device, on the device it runs it on), mirroring the shared
+ * kind of device), mirroring the shared
  * `useManagedDependency` flow: a fire-and-forget POST, then a status poll that
  * decides when the install has finished. Install state renders from the one
  * stream-fed `dependenciesStatusAtom`, so every surface showing it stays
@@ -35,13 +35,13 @@ export type VoiceModelsInstall = {
  */
 export const useVoiceModelsInstall = (): VoiceModelsInstall => {
   const dependenciesStatus = useAtomValue(dependenciesStatusAtom);
-  const { isOffered, variant } = usePageVoiceModel();
+  const { isOffered, engineId } = usePageVoiceModel();
   const { startPolling, stopPolling } = usePollingInterval();
 
   const [isInstallingLocal, setIsInstallingLocal] = useState(false);
   const [installErrorLocal, setInstallErrorLocal] = useState<string | null>(null);
 
-  const status = variant === undefined ? undefined : findVoiceModelStatus(dependenciesStatus?.voiceModels, variant);
+  const status = findVoiceModelStatus(dependenciesStatus?.voiceModels, engineId);
   const isInstalled = Boolean(status?.isInstalled);
   const installProgress = status?.installProgress ?? null;
   const installError = installErrorLocal ?? status?.installError ?? null;
@@ -55,13 +55,12 @@ export const useVoiceModelsInstall = (): VoiceModelsInstall => {
   }
 
   const runInstall = useCallback(async (): Promise<void> => {
-    if (variant === undefined) return;
     setIsInstallingLocal(true);
     setInstallErrorLocal(null);
     try {
       // Fire-and-forget: the download opens no request transaction, so skip the
       // WS ack and track completion by polling.
-      const response = await installVoiceModel({ body: variant, meta: { skipWsAck: true } });
+      const response = await installVoiceModel({ body: { engineId }, meta: { skipWsAck: true } });
       const result = response.data;
       if (result && !result.success && !result.in_progress) {
         setInstallErrorLocal(result.error ?? "Installation failed");
@@ -71,7 +70,7 @@ export const useVoiceModelsInstall = (): VoiceModelsInstall => {
       // Each poll also makes the backend publish the status on the stream; the
       // response only decides when to stop. A failed fetch (null) keeps polling.
       startPolling(async () => {
-        const polled = findVoiceModelStatus((await refreshDependenciesStatus())?.voiceModels, variant);
+        const polled = findVoiceModelStatus((await refreshDependenciesStatus())?.voiceModels, engineId);
         if (polled?.installError) {
           stopPolling();
           setInstallErrorLocal(polled.installError);
@@ -88,7 +87,7 @@ export const useVoiceModelsInstall = (): VoiceModelsInstall => {
       setInstallErrorLocal(error instanceof Error ? error.message : "Installation failed");
       setIsInstallingLocal(false);
     }
-  }, [variant, startPolling, stopPolling]);
+  }, [engineId, startPolling, stopPolling]);
 
   const handleInstall = useCallback((): void => {
     void runInstall();

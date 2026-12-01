@@ -23,8 +23,6 @@ const INIT = {
   tokenParam: "x-session-token",
   modelId: "onnx-community/moonshine-base-ONNX",
   maxTokensPerSecond: 6.5,
-  device: "wasm" as const,
-  dtype: "q8" as const,
 };
 
 type ProgressCallback = (info: Record<string, unknown>) => void;
@@ -64,13 +62,13 @@ afterEach(() => {
 });
 
 describe("handleWorkerMessage", () => {
-  it("loads the model on the requested device from the backend and reports ready", async () => {
+  it("loads the model's 8-bit weights on WebAssembly from the backend and reports ready", async () => {
     await handleWorkerMessage(INIT, post);
 
     expect(posted).toEqual([{ type: "ready" }]);
     expect(h.pipelineMock).toHaveBeenCalledWith("automatic-speech-recognition", "onnx-community/moonshine-base-ONNX", {
-      dtype: INIT.dtype,
-      device: INIT.device,
+      dtype: "q8",
+      device: "wasm",
       progress_callback: expect.any(Function),
     });
     expect(h.env.allowLocalModels).toBe(false);
@@ -123,15 +121,6 @@ describe("handleWorkerMessage", () => {
     expect(url).toContain("x-session-token=secret-token");
     expect(init.credentials).toBe("include");
     expect(globalThis.fetch).toBe(baseFetch);
-  });
-
-  it("reports a failed load on WebGPU rather than loading other weights, which the page downloads first", async () => {
-    h.pipelineMock.mockRejectedValueOnce(new Error("webgpu load failed"));
-
-    await handleWorkerMessage({ ...INIT, device: "webgpu", dtype: "fp32" }, post);
-
-    expect(posted).toEqual([{ type: "init-error", message: "webgpu load failed" }]);
-    expect(h.pipelineMock).toHaveBeenCalledTimes(1);
   });
 
   it("reports init-error when the pipeline fails to load", async () => {

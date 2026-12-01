@@ -24,8 +24,6 @@ const CONFIG = {
   tokenParam: "x-session-token",
   modelId: "onnx-community/moonshine-base-ONNX",
   maxTokensPerSecond: 6.5,
-  device: "wasm" as const,
-  dtype: "q8" as const,
 };
 
 let createAsrClient: (inputs: {
