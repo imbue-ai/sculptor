@@ -15,7 +15,7 @@ import { appVoiceAssetBase, voiceModelFetchAuth, voiceModelsBase } from "./voice
 
 /** Local-Vocal's endpointing: speech at probability 0.5, the end counted below 0.35, 800 ms of such frames ends
  *  the utterance, and a segment under 200 ms is a misfire. */
-export const SPEECH_DETECTOR_TUNING = {
+const SPEECH_DETECTOR_TUNING = {
   positiveSpeechThreshold: 0.5,
   negativeSpeechThreshold: 0.35,
   redemptionMs: 800,

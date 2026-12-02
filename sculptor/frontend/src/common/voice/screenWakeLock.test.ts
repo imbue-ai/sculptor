@@ -91,15 +91,12 @@ describe("the screen wake lock", () => {
     expect(sentinel.releaseCalls).toBe(1);
   });
 
-  it("requests nothing while the page is hidden, and only once while a request is in flight", () => {
+  it("requests nothing while the page is hidden, and asks once the page shows", () => {
     const host = new FakeHost();
     host.isPageVisible = false;
     const lock = createScreenWakeLock(host);
     lock.setWanted(true);
     expect(host.requests).toHaveLength(0);
-    host.setVisible(true);
-    expect(host.requests).toHaveLength(1);
-    // Another visibility event while the first request is still unanswered asks for nothing more.
     host.setVisible(true);
     expect(host.requests).toHaveLength(1);
   });

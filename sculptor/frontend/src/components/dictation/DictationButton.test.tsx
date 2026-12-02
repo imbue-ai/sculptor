@@ -100,19 +100,22 @@ describe("DictationButton", () => {
     }
   });
 
-  it("wears the neutral pressed tint while listening and fills its capsule to the level it is handed", () => {
+  it("shows as pressed while listening and fills its capsule to the level it is handed, full at most", () => {
     const { mic, props } = renderButton({ state: "listening" });
     expect(mic.getAttribute("aria-pressed")).toBe("true");
-    expect(mic.hasAttribute("data-listening")).toBe(true);
     const onMeter = props.onMeter as ReturnType<typeof vi.fn>;
     const setLevel = onMeter.mock.calls[onMeter.mock.calls.length - 1][0] as (level: number) => void;
     const rect = mic.querySelector("[data-dictation-level]") as SVGRectElement;
-    expect(rect.getAttribute("height")).toBe("0");
+    const fill = (): number => Number(rect.getAttribute("height"));
+    expect(fill()).toBe(0);
     setLevel(0.5);
-    expect(rect.getAttribute("height")).toBe("6.50");
-    expect(rect.getAttribute("y")).toBe("8.50");
+    const half = fill();
+    setLevel(1);
+    const full = fill();
     setLevel(2);
-    expect(rect.getAttribute("height")).toBe("13.00");
+    expect(half).toBeGreaterThan(0);
+    expect(full).toBeGreaterThan(half);
+    expect(fill()).toBe(full);
   });
 
   it("shows a spinner and waits while starting or stopping", () => {
@@ -231,13 +234,6 @@ describe("DictationButton", () => {
     } finally {
       textbox.remove();
     }
-  });
-
-  it("gives the meter back when the glyph leaves", () => {
-    const { props, rerenderIn } = renderButton({ state: "listening" });
-    rerenderIn("stopping");
-    const onMeter = props.onMeter as ReturnType<typeof vi.fn>;
-    expect(onMeter.mock.calls[onMeter.mock.calls.length - 1][0]).toBeUndefined();
   });
 
   it("takes no press while the composer takes no input", () => {

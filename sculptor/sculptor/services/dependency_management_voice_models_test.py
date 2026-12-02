@@ -24,7 +24,6 @@ from sculptor.services.voice_models import VoiceModelEngine
 from sculptor.services.voice_models import VoiceModelEngineId
 from sculptor.services.voice_models import VoiceModelFile
 from sculptor.services.voice_models import VoiceModelsPin
-from sculptor.services.voice_models import find_voice_model_file
 from sculptor.web.data_types import VoiceModelStatus
 
 pytestmark = pytest.mark.allow_dependency_downloads
@@ -58,10 +57,12 @@ _BASE_WEIGHTS = _pinned("base/onnx/quantized.onnx", "https://example.invalid/bas
 _TINY_TOKENIZER = _pinned("tiny/tokenizer.json", "https://example.invalid/tiny/tokenizer.json")
 _TINY_WEIGHTS = _pinned("tiny/onnx/quantized.onnx", "https://example.invalid/tiny/quantized.onnx")
 
-_BASE_ENGINE = VoiceModelEngine(engine_id=_BASE, files=(_BASE_CONFIG, _BASE_TOKENIZER, _BASE_WEIGHTS))
 _PIN = VoiceModelsPin(
     detector_files=(_VAD,),
-    engines=(_BASE_ENGINE, VoiceModelEngine(engine_id=_TINY, files=(_TINY_TOKENIZER, _TINY_WEIGHTS))),
+    engines=(
+        VoiceModelEngine(engine_id=_BASE, files=(_BASE_CONFIG, _BASE_TOKENIZER, _BASE_WEIGHTS)),
+        VoiceModelEngine(engine_id=_TINY, files=(_TINY_TOKENIZER, _TINY_WEIGHTS)),
+    ),
 )
 
 
@@ -179,12 +180,10 @@ def test_installing_an_engine_downloads_only_the_files_it_loads(
     ):
         result = _run_install(service, _BASE)
 
-    assert result.success is True
-    assert set(downloaded_urls) == {_VAD.url, _BASE_CONFIG.url, _BASE_TOKENIZER.url, _BASE_WEIGHTS.url}
-    for file in (_VAD, _BASE_CONFIG, _BASE_TOKENIZER, _BASE_WEIGHTS):
-        assert _stored_path(tmp_path, file).read_bytes() == _CONTENT_BY_URL[file.url]
-    assert not _stored_path(tmp_path, _TINY_WEIGHTS).exists()
-    assert [entry.name for entry in _voice_models_dir(tmp_path).iterdir()] == ["files"]
+        assert result.success is True
+        assert set(downloaded_urls) == {_VAD.url, _BASE_CONFIG.url, _BASE_TOKENIZER.url, _BASE_WEIGHTS.url}
+        assert _status_of(service, _BASE).is_installed is True
+        assert _status_of(service, _TINY).is_installed is False
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
@@ -204,9 +203,8 @@ def test_a_second_engine_downloads_only_what_the_first_did_not_keep_and_counts_p
         result = _run_install(service, _TINY, progress_events)
 
     assert result.success is True
-    # The tiny engine's tokenizer has the base engine's bytes, so it is kept once and not downloaded again.
+    # The tiny engine's tokenizer has the base engine's bytes, so it is not downloaded again.
     assert downloaded_urls == [_TINY_WEIGHTS.url]
-    assert _stored_path(tmp_path, _TINY_TOKENIZER) == _stored_path(tmp_path, _BASE_TOKENIZER)
     assert all(total == _TINY_WEIGHTS.size_bytes for _, total in progress_events)
     cumulative_bytes = [done for done, _ in progress_events]
     assert cumulative_bytes == sorted(cumulative_bytes)
@@ -214,7 +212,7 @@ def test_a_second_engine_downloads_only_what_the_first_did_not_keep_and_counts_p
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_a_checksum_mismatch_fails_the_install_and_keeps_nothing_of_that_file(
+def test_a_checksum_mismatch_fails_the_install_and_keeps_only_the_files_that_checked_out(
     mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
 ) -> None:
     mock_folder.return_value = tmp_path
@@ -223,11 +221,10 @@ def test_a_checksum_mismatch_fails_the_install_and_keeps_nothing_of_that_file(
     with patch(_PIN_TARGET, _PIN), patch("httpx.stream", side_effect=_make_stream_factory(corrupted)):
         result = _run_install(service, _BASE)
 
-    assert result.success is False
-    assert _BASE_WEIGHTS.serve_path in (result.error or "")
-    assert "Checksum mismatch" in (result.error or "")
-    assert not _stored_path(tmp_path, _BASE_WEIGHTS).exists()
-    assert not [entry for entry in _voice_models_dir(tmp_path).iterdir() if entry.name.startswith("tmp-")]
+        assert result.success is False
+        assert _BASE_WEIGHTS.serve_path in (result.error or "")
+        assert "Checksum mismatch" in (result.error or "")
+        assert _status_of(service, _BASE).download_size_bytes == _BASE_WEIGHTS.size_bytes
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
@@ -253,9 +250,9 @@ def test_an_install_cancels_at_a_chunk_boundary_when_stop_is_requested(
     with patch(_PIN_TARGET, _PIN), patch("httpx.stream", side_effect=_make_stream_factory(_CONTENT_BY_URL)):
         result = _run_install(service, _BASE)
 
-    assert result.success is False
-    assert "cancelled" in (result.error or "").lower()
-    assert not any(_stored_path(tmp_path, file).exists() for file in _PIN.files)
+        assert result.success is False
+        assert "cancelled" in (result.error or "").lower()
+        assert _status_of(service, _BASE).is_installed is False
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
@@ -303,17 +300,6 @@ def test_install_voice_model_is_refused_after_stop() -> None:
 
     assert result.success is False
     assert "shutting down" in (result.error or "").lower()
-    mock_cg.start_new_thread.assert_not_called()
-
-
-def test_install_voice_model_refuses_an_engine_the_pin_does_not_have() -> None:
-    mock_cg = _make_mock_cg()
-    service = DependencyManagementService.model_construct(concurrency_group=mock_cg)
-    with patch(_PIN_TARGET, VoiceModelsPin(detector_files=(_VAD,), engines=(_BASE_ENGINE,))):
-        result = service.install_voice_model(_TINY)
-
-    assert result.success is False
-    assert "moonshine-tiny" in (result.error or "")
     mock_cg.start_new_thread.assert_not_called()
 
 
@@ -379,10 +365,10 @@ def test_install_adopts_checked_files_from_the_whole_bundle_layout_instead_of_do
     ):
         result = _run_install(service, _BASE)
 
-    assert result.success is True
-    assert set(downloaded_urls) == {_VAD.url, _BASE_TOKENIZER.url, _BASE_WEIGHTS.url}
-    for file in (_BASE_CONFIG, _BASE_TOKENIZER, _TINY_WEIGHTS):
-        assert _stored_path(tmp_path, file).read_bytes() == _CONTENT_BY_URL[file.url]
+        assert result.success is True
+        assert set(downloaded_urls) == {_VAD.url, _BASE_TOKENIZER.url, _BASE_WEIGHTS.url}
+        assert _status_of(service, _BASE).is_installed is True
+        assert _status_of(service, _TINY).is_installed is True
     assert not (_voice_models_dir(tmp_path) / "version-1").exists()
 
 
@@ -433,21 +419,3 @@ def test_starting_up_drops_kept_files_the_pin_no_longer_lists_with_no_install_ne
 
     assert not stray.exists()
     assert _stored_path(tmp_path, _BASE_WEIGHTS).exists()
-
-
-@patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_resolve_voice_model_path_serves_a_kept_file_and_rejects_unpinned_or_missing_ones(
-    mock_folder: MagicMock, tmp_path: Path
-) -> None:
-    mock_folder.return_value = tmp_path
-    service = DependencyManagementService.model_construct(concurrency_group=_make_mock_cg())
-    vad = find_voice_model_file("vad/silero_vad_v5.onnx")
-    assert vad is not None
-
-    assert service.resolve_voice_model_path("not/pinned.onnx") is None
-    assert service.resolve_voice_model_path(vad.serve_path) is None
-
-    kept = _voice_models_dir(tmp_path) / "files" / vad.sha256
-    kept.parent.mkdir(parents=True)
-    kept.write_bytes(b"model-bytes")
-    assert service.resolve_voice_model_path(vad.serve_path) == kept

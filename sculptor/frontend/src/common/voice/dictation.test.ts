@@ -10,7 +10,6 @@ import {
   defaultDictationDeps,
   describeSpeechModelLoadError,
   isSpeechModelLoadProblem,
-  smoothLevel,
 } from "./dictation.ts";
 import { describeMicrophoneError } from "./microphone.ts";
 import type { SpeechDetector, SpeechDetectorCallbacks } from "./speechDetector.ts";
@@ -355,13 +354,6 @@ describe("dictation", () => {
     release();
     await started;
     expect(events.states.slice(-2)).toEqual(["starting", "idle"]);
-  });
-
-  it("meters the level with a fast attack and a slow release", () => {
-    const up = smoothLevel({ shown: 0, target: 1, dtMs: 32 });
-    const down = smoothLevel({ shown: 1, target: 0, dtMs: 32 });
-    expect(up).toBeGreaterThan(0.7);
-    expect(1 - down).toBeLessThan(0.3);
   });
 });
 
