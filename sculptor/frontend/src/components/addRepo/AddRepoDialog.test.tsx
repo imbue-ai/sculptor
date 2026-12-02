@@ -31,7 +31,7 @@ const makeStatus = (gh: DependencyInfo): DependenciesStatus => ({
   gh,
   jj: makeInfo({}),
   jjReadiness: { blocker: "NOT_INSTALLED" },
-  voiceModels: makeInfo({}),
+  voiceModels: [],
 });
 
 afterEach(() => {

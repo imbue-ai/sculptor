@@ -1,4 +1,4 @@
-"""Tests for the voice-models bundle install flow (multi-file download, aggregate progress).
+"""Tests for the voice-model install flow: one engine at a time, each file kept under its sha256.
 
 The download orchestrator is exercised for real with ``httpx`` stubbed per test,
 so the module opts out of the conftest guard that otherwise blocks managed
@@ -19,56 +19,64 @@ import pytest
 
 from sculptor.foundation.subprocess_utils import FinishedProcess
 from sculptor.services.dependency_management_service import DependencyManagementService
-from sculptor.services.dependency_management_service import _is_voice_models_bundle_installed
-from sculptor.services.voice_models import VOICE_MODELS_PIN
 from sculptor.services.voice_models import VOICE_MODELS_TOOL_NAME
+from sculptor.services.voice_models import VoiceModelEngine
+from sculptor.services.voice_models import VoiceModelEngineId
 from sculptor.services.voice_models import VoiceModelFile
 from sculptor.services.voice_models import VoiceModelsPin
+from sculptor.web.data_types import VoiceModelStatus
 
 pytestmark = pytest.mark.allow_dependency_downloads
 
+_PIN_TARGET = "sculptor.services.dependency_management_service.VOICE_MODELS_PIN"
 
-def _make_test_pin() -> tuple[VoiceModelsPin, dict[str, bytes]]:
-    """A small three-file bundle pin plus the exact bytes each pinned URL serves."""
-    content_by_url = {
-        "https://example.invalid/config.json": b'{"model": "test"}',
-        "https://example.invalid/encoder.onnx": b"encoder-bytes-payload",
-        "https://example.invalid/vad.onnx": b"vad-bytes",
-    }
-    pin = VoiceModelsPin(
-        version="1",
-        files=(
-            VoiceModelFile(
-                serve_path="repo/resolve/main/config.json",
-                url="https://example.invalid/config.json",
-                sha256=hashlib.sha256(content_by_url["https://example.invalid/config.json"]).hexdigest(),
-                size_bytes=len(content_by_url["https://example.invalid/config.json"]),
-            ),
-            VoiceModelFile(
-                serve_path="repo/resolve/main/onnx/encoder.onnx",
-                url="https://example.invalid/encoder.onnx",
-                sha256=hashlib.sha256(content_by_url["https://example.invalid/encoder.onnx"]).hexdigest(),
-                size_bytes=len(content_by_url["https://example.invalid/encoder.onnx"]),
-            ),
-            VoiceModelFile(
-                serve_path="vad/vad.onnx",
-                url="https://example.invalid/vad.onnx",
-                sha256=hashlib.sha256(content_by_url["https://example.invalid/vad.onnx"]).hexdigest(),
-                size_bytes=len(content_by_url["https://example.invalid/vad.onnx"]),
-            ),
-        ),
+_CONTENT_BY_URL = {
+    "https://example.invalid/vad.onnx": b"vad-bytes",
+    "https://example.invalid/base/config.json": b'{"model": "base"}',
+    "https://example.invalid/base/tokenizer.json": b'{"tokens": "the same for both engines"}',
+    "https://example.invalid/base/quantized.onnx": b"quantized-weights",
+    "https://example.invalid/tiny/tokenizer.json": b'{"tokens": "the same for both engines"}',
+    "https://example.invalid/tiny/quantized.onnx": b"tiny-weights",
+}
+
+_BASE: VoiceModelEngineId = "moonshine-base"
+_TINY: VoiceModelEngineId = "moonshine-tiny"
+
+
+def _pinned(serve_path: str, url: str) -> VoiceModelFile:
+    body = _CONTENT_BY_URL[url]
+    return VoiceModelFile(
+        serve_path=serve_path, url=url, sha256=hashlib.sha256(body).hexdigest(), size_bytes=len(body)
     )
-    return pin, content_by_url
+
+
+_VAD = _pinned("vad/vad.onnx", "https://example.invalid/vad.onnx")
+_BASE_CONFIG = _pinned("base/config.json", "https://example.invalid/base/config.json")
+_BASE_TOKENIZER = _pinned("base/tokenizer.json", "https://example.invalid/base/tokenizer.json")
+_BASE_WEIGHTS = _pinned("base/onnx/quantized.onnx", "https://example.invalid/base/quantized.onnx")
+_TINY_TOKENIZER = _pinned("tiny/tokenizer.json", "https://example.invalid/tiny/tokenizer.json")
+_TINY_WEIGHTS = _pinned("tiny/onnx/quantized.onnx", "https://example.invalid/tiny/quantized.onnx")
+
+_PIN = VoiceModelsPin(
+    detector_files=(_VAD,),
+    engines=(
+        VoiceModelEngine(engine_id=_BASE, files=(_BASE_CONFIG, _BASE_TOKENIZER, _BASE_WEIGHTS)),
+        VoiceModelEngine(engine_id=_TINY, files=(_TINY_TOKENIZER, _TINY_WEIGHTS)),
+    ),
+)
 
 
 def _make_stream_factory(
     content_by_url: Mapping[str, bytes],
-    chunk_size: int = 4,
+    downloaded_urls: list[str] | None = None,
     gate: threading.Event | None = None,
+    chunk_size: int = 4,
 ) -> Callable[..., MagicMock]:
-    """A stand-in for ``httpx.stream`` that serves canned bytes per URL in small chunks."""
+    """A stand-in for ``httpx.stream`` that serves canned bytes per URL in small chunks, noting each URL asked for."""
 
     def factory(_method: str, url: str, timeout: float = 300.0, follow_redirects: bool = False) -> MagicMock:
+        if downloaded_urls is not None:
+            downloaded_urls.append(url)
         content = content_by_url[url]
         chunks = [content[i : i + chunk_size] for i in range(0, len(content), chunk_size)]
 
@@ -112,175 +120,183 @@ def _make_mock_cg() -> MagicMock:
     return mock_cg
 
 
-def _run_bundle_download(
+def _voice_models_dir(tmp_path: Path) -> Path:
+    return tmp_path / "dependencies" / "voice_models"
+
+
+def _stored_path(tmp_path: Path, file: VoiceModelFile) -> Path:
+    return _voice_models_dir(tmp_path) / "files" / file.sha256
+
+
+def _store(tmp_path: Path, file: VoiceModelFile) -> None:
+    path = _stored_path(tmp_path, file)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_CONTENT_BY_URL[file.url])
+
+
+def _place_in_whole_bundle_layout(tmp_path: Path, file: VoiceModelFile, content: bytes) -> Path:
+    path = _voice_models_dir(tmp_path) / "version-1" / file.serve_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+def _run_install(
     service: DependencyManagementService,
+    engine_id: VoiceModelEngineId,
     progress_events: list[tuple[int, int | None]] | None = None,
 ) -> Any:
     events = progress_events if progress_events is not None else []
+    files = _PIN.files_for(engine_id)
+    assert files is not None
     installer = service._get_voice_models_installer()
-    return installer._download_verify_stage(lambda done, total: events.append((done, total)))
+    return installer._download_verify_stage(files, lambda done, total: events.append((done, total)))
+
+
+def _status_of(service: DependencyManagementService, engine_id: VoiceModelEngineId) -> VoiceModelStatus:
+    for status in service._get_voice_models_installer().build_statuses():
+        if status.engine_id == engine_id:
+            return status
+    raise AssertionError(f"No status for {engine_id}")
+
+
+def _join_install_thread(service: DependencyManagementService) -> None:
+    thread = service._get_voice_models_installer().thread
+    assert thread is not None
+    thread.join(timeout=10)
+    assert not thread.is_alive()
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_bundle_install_stages_every_file_at_its_serve_path_and_activates(
+def test_installing_an_engine_downloads_only_the_files_it_loads(
     mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
 ) -> None:
     mock_folder.return_value = tmp_path
-    pin, content_by_url = _make_test_pin()
-
+    downloaded_urls: list[str] = []
     service = DependencyManagementService(concurrency_group=test_root_concurrency_group)
     with (
-        patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin),
-        patch("httpx.stream", side_effect=_make_stream_factory(content_by_url)),
+        patch(_PIN_TARGET, _PIN),
+        patch("httpx.stream", side_effect=_make_stream_factory(_CONTENT_BY_URL, downloaded_urls)),
     ):
-        result = _run_bundle_download(service)
+        result = _run_install(service, _BASE)
 
-    assert result.success is True
-    assert result.version == "1"
-    version_dir = tmp_path / "dependencies" / "voice_models" / "version-1"
-    for file in pin.files:
-        assert (version_dir / file.serve_path).read_bytes() == content_by_url[file.url]
-    tmp_dirs = [d for d in version_dir.parent.iterdir() if d.name.startswith("tmp-")]
-    assert tmp_dirs == []
+        assert result.success is True
+        assert set(downloaded_urls) == {_VAD.url, _BASE_CONFIG.url, _BASE_TOKENIZER.url, _BASE_WEIGHTS.url}
+        assert _status_of(service, _BASE).is_installed is True
+        assert _status_of(service, _TINY).is_installed is False
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_bundle_progress_aggregates_cumulative_bytes_against_pinned_total(
+def test_a_second_engine_downloads_only_what_the_first_did_not_keep_and_counts_progress_against_it(
     mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
 ) -> None:
     mock_folder.return_value = tmp_path
-    pin, content_by_url = _make_test_pin()
+    downloaded_urls: list[str] = []
     progress_events: list[tuple[int, int | None]] = []
-
     service = DependencyManagementService(concurrency_group=test_root_concurrency_group)
     with (
-        patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin),
-        patch("httpx.stream", side_effect=_make_stream_factory(content_by_url)),
+        patch(_PIN_TARGET, _PIN),
+        patch("httpx.stream", side_effect=_make_stream_factory(_CONTENT_BY_URL, downloaded_urls)),
     ):
-        result = _run_bundle_download(service, progress_events)
+        assert _run_install(service, _BASE).success is True
+        downloaded_urls.clear()
+        result = _run_install(service, _TINY, progress_events)
 
     assert result.success is True
-    assert all(total == pin.total_size_bytes for _, total in progress_events)
+    # The tiny engine's tokenizer has the base engine's bytes, so it is not downloaded again.
+    assert downloaded_urls == [_TINY_WEIGHTS.url]
+    assert all(total == _TINY_WEIGHTS.size_bytes for _, total in progress_events)
     cumulative_bytes = [done for done, _ in progress_events]
     assert cumulative_bytes == sorted(cumulative_bytes)
-    assert cumulative_bytes[-1] == pin.total_size_bytes
+    assert progress_events[-1] == (_TINY_WEIGHTS.size_bytes, _TINY_WEIGHTS.size_bytes)
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_bundle_checksum_mismatch_fails_without_activating(
+def test_a_checksum_mismatch_fails_the_install_and_keeps_only_the_files_that_checked_out(
     mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
 ) -> None:
     mock_folder.return_value = tmp_path
-    pin, content_by_url = _make_test_pin()
-    corrupted = dict(content_by_url)
-    corrupted["https://example.invalid/encoder.onnx"] = b"tampered-bytes-payload"
-
+    corrupted = {**_CONTENT_BY_URL, _BASE_WEIGHTS.url: b"tampered-weights!"}
     service = DependencyManagementService(concurrency_group=test_root_concurrency_group)
-    with (
-        patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin),
-        patch("httpx.stream", side_effect=_make_stream_factory(corrupted)),
-    ):
-        result = _run_bundle_download(service)
+    with patch(_PIN_TARGET, _PIN), patch("httpx.stream", side_effect=_make_stream_factory(corrupted)):
+        result = _run_install(service, _BASE)
 
-    assert result.success is False
-    assert "repo/resolve/main/onnx/encoder.onnx" in (result.error or "")
-    assert "Checksum mismatch" in (result.error or "")
-    bundle_dir = tmp_path / "dependencies" / "voice_models"
-    assert not (bundle_dir / "version-1").exists()
-    tmp_dirs = [d for d in bundle_dir.iterdir() if d.name.startswith("tmp-")]
-    assert tmp_dirs == []
+        assert result.success is False
+        assert _BASE_WEIGHTS.serve_path in (result.error or "")
+        assert "Checksum mismatch" in (result.error or "")
+        assert _status_of(service, _BASE).download_size_bytes == _BASE_WEIGHTS.size_bytes
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_bundle_download_http_error_fails_with_download_error(
+def test_a_download_http_error_fails_with_a_download_error(
     mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
 ) -> None:
     mock_folder.return_value = tmp_path
-    pin, _ = _make_test_pin()
-
     service = DependencyManagementService(concurrency_group=test_root_concurrency_group)
-    with (
-        patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin),
-        patch("httpx.stream", side_effect=httpx.HTTPError("Connection failed")),
-    ):
-        result = _run_bundle_download(service)
+    with patch(_PIN_TARGET, _PIN), patch("httpx.stream", side_effect=httpx.HTTPError("Connection failed")):
+        result = _run_install(service, _BASE)
 
     assert result.success is False
     assert "Download failed" in (result.error or "")
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_bundle_install_cancels_at_chunk_boundary_when_stop_requested(
+def test_an_install_cancels_at_a_chunk_boundary_when_stop_is_requested(
     mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
 ) -> None:
     mock_folder.return_value = tmp_path
-    pin, content_by_url = _make_test_pin()
-
     service = DependencyManagementService(concurrency_group=test_root_concurrency_group)
     service._stop_requested.set()
-    with (
-        patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin),
-        patch("httpx.stream", side_effect=_make_stream_factory(content_by_url)),
-    ):
-        result = _run_bundle_download(service)
+    with patch(_PIN_TARGET, _PIN), patch("httpx.stream", side_effect=_make_stream_factory(_CONTENT_BY_URL)):
+        result = _run_install(service, _BASE)
 
-    assert result.success is False
-    assert "cancelled" in (result.error or "").lower()
-    assert not (tmp_path / "dependencies" / "voice_models" / "version-1").exists()
+        assert result.success is False
+        assert "cancelled" in (result.error or "").lower()
+        assert _status_of(service, _BASE).is_installed is False
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_install_voice_models_seeds_aggregate_progress_and_gates_reentry(
+def test_install_voice_model_queues_a_second_engine_behind_the_first_and_installs_both(
     mock_folder: MagicMock, tmp_path: Path
 ) -> None:
     mock_folder.return_value = tmp_path
-    pin, content_by_url = _make_test_pin()
     download_gate = threading.Event()
-
-    mock_cg = _make_mock_cg()
-    service = DependencyManagementService.model_construct(concurrency_group=mock_cg)
+    service = DependencyManagementService.model_construct(concurrency_group=_make_mock_cg())
     with (
-        patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin),
-        patch("httpx.stream", side_effect=_make_stream_factory(content_by_url, gate=download_gate)),
+        patch(_PIN_TARGET, _PIN),
+        patch("httpx.stream", side_effect=_make_stream_factory(_CONTENT_BY_URL, gate=download_gate)),
     ):
-        first = service.install_voice_models()
-        assert first.success is True
-        assert first.in_progress is False
+        first = service.install_voice_model(_BASE)
+        second = service.install_voice_model(_TINY)
+        repeated = service.install_voice_model(_BASE)
 
-        # The download thread is blocked on the gate, so the seeded state is stable.
-        installer = service._get_voice_models_installer()
-        with installer._lock:
-            assert installer._installing is True
-            progress = installer._progress
-            assert progress is not None
-            assert progress.tool == VOICE_MODELS_TOOL_NAME
-            assert progress.bytes_downloaded == 0
-            assert progress.total_bytes == pin.total_size_bytes
-
-        second = service.install_voice_models()
-        assert second.success is True
-        assert second.in_progress is True
+        assert (first.success, first.in_progress) == (True, False)
+        assert (second.success, second.in_progress) == (True, False)
+        assert (repeated.success, repeated.in_progress) == (True, True)
+        # The download thread is held at the gate, so both engines are still waiting on it.
+        queued = _status_of(service, _TINY).install_progress
+        assert queued is not None
+        assert queued.tool == VOICE_MODELS_TOOL_NAME
+        assert queued.bytes_downloaded == 0
+        assert _status_of(service, _BASE).install_progress is not None
 
         download_gate.set()
-        thread = installer.thread
-        assert thread is not None
-        thread.join(timeout=10)
-        assert not thread.is_alive()
+        _join_install_thread(service)
 
-    with installer._lock:
-        assert installer._installing is False
-        assert installer._progress is None
-        assert installer._error is None
-    with patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin):
-        assert _is_voice_models_bundle_installed() is True
+        for engine_id in (_BASE, _TINY):
+            status = _status_of(service, engine_id)
+            assert status.is_installed is True
+            assert status.install_progress is None
+            assert status.install_error is None
+        assert service._get_voice_models_installer().is_installing is False
 
 
-def test_install_voice_models_refused_after_stop() -> None:
+def test_install_voice_model_is_refused_after_stop() -> None:
     mock_cg = _make_mock_cg()
     service = DependencyManagementService.model_construct(concurrency_group=mock_cg)
     service.stop()
 
-    result = service.install_voice_models()
+    result = service.install_voice_model(_BASE)
 
     assert result.success is False
     assert "shutting down" in (result.error or "").lower()
@@ -288,63 +304,118 @@ def test_install_voice_models_refused_after_stop() -> None:
 
 
 @patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_background_install_failure_records_install_error(mock_folder: MagicMock, tmp_path: Path) -> None:
-    mock_folder.return_value = tmp_path
-    pin, _ = _make_test_pin()
-
-    mock_cg = _make_mock_cg()
-    service = DependencyManagementService.model_construct(concurrency_group=mock_cg)
-    with (
-        patch("sculptor.services.dependency_management_service.VOICE_MODELS_PIN", pin),
-        patch("httpx.stream", side_effect=httpx.HTTPError("Connection failed")),
-    ):
-        result = service.install_voice_models()
-        assert result.success is True
-
-        installer = service._get_voice_models_installer()
-        thread = installer.thread
-        assert thread is not None
-        thread.join(timeout=10)
-
-    with installer._lock:
-        assert installer._installing is False
-        assert "Download failed" in (installer._error or "")
-
-
-@patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_is_voice_models_installed_requires_every_pinned_file(mock_folder: MagicMock, tmp_path: Path) -> None:
-    mock_folder.return_value = tmp_path
-    version_dir = tmp_path / "dependencies" / "voice_models" / f"version-{VOICE_MODELS_PIN.version}"
-
-    assert _is_voice_models_bundle_installed() is False
-
-    # All files but one: still not installed.
-    for file in VOICE_MODELS_PIN.files[:-1]:
-        path = version_dir / file.serve_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
-    assert _is_voice_models_bundle_installed() is False
-
-    last = version_dir / VOICE_MODELS_PIN.files[-1].serve_path
-    last.parent.mkdir(parents=True, exist_ok=True)
-    last.touch()
-    assert _is_voice_models_bundle_installed() is True
-
-
-@patch("sculptor.services.dependency_management_service.get_internal_folder")
-def test_resolve_voice_model_path_rejects_unpinned_paths_and_missing_installs(
+def test_a_failed_install_records_its_error_on_that_engine_alone_until_it_is_asked_for_again(
     mock_folder: MagicMock, tmp_path: Path
 ) -> None:
     mock_folder.return_value = tmp_path
-    mock_cg = _make_mock_cg()
-    service = DependencyManagementService.model_construct(concurrency_group=mock_cg)
+    service = DependencyManagementService.model_construct(concurrency_group=_make_mock_cg())
+    with patch(_PIN_TARGET, _PIN):
+        with patch("httpx.stream", side_effect=httpx.HTTPError("Connection failed")):
+            assert service.install_voice_model(_BASE).success is True
+            _join_install_thread(service)
 
-    serve_path = "vad/silero_vad_v5.onnx"
-    assert service.resolve_voice_model_path("not/pinned.onnx") is None
-    # Pinned but not installed yet.
-    assert service.resolve_voice_model_path(serve_path) is None
+        assert "Download failed" in (_status_of(service, _BASE).install_error or "")
+        assert _status_of(service, _TINY).install_error is None
 
-    on_disk = tmp_path / "dependencies" / "voice_models" / f"version-{VOICE_MODELS_PIN.version}" / serve_path
-    on_disk.parent.mkdir(parents=True)
-    on_disk.write_bytes(b"model-bytes")
-    assert service.resolve_voice_model_path(serve_path) == on_disk
+        with patch("httpx.stream", side_effect=_make_stream_factory(_CONTENT_BY_URL)):
+            assert service.install_voice_model(_BASE).success is True
+            _join_install_thread(service)
+
+        assert _status_of(service, _BASE).install_error is None
+        assert _status_of(service, _BASE).is_installed is True
+
+
+@patch("sculptor.services.dependency_management_service.get_internal_folder")
+def test_status_reports_each_engine_installed_or_the_bytes_its_install_would_download(
+    mock_folder: MagicMock, tmp_path: Path
+) -> None:
+    mock_folder.return_value = tmp_path
+    service = DependencyManagementService.model_construct(concurrency_group=_make_mock_cg())
+    with patch(_PIN_TARGET, _PIN):
+        fresh = _status_of(service, _BASE)
+        assert fresh.is_installed is False
+        assert fresh.download_size_bytes == sum(
+            file.size_bytes for file in (_VAD, _BASE_CONFIG, _BASE_TOKENIZER, _BASE_WEIGHTS)
+        )
+
+        for file in (_VAD, _BASE_CONFIG, _BASE_TOKENIZER, _BASE_WEIGHTS):
+            _store(tmp_path, file)
+
+        installed = _status_of(service, _BASE)
+        assert installed.is_installed is True
+        assert installed.download_size_bytes == 0
+        assert _status_of(service, _TINY).download_size_bytes == _TINY_WEIGHTS.size_bytes
+
+
+@patch("sculptor.services.dependency_management_service.get_internal_folder")
+def test_install_adopts_checked_files_from_the_whole_bundle_layout_instead_of_downloading_them_and_removes_it(
+    mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
+) -> None:
+    mock_folder.return_value = tmp_path
+    _place_in_whole_bundle_layout(tmp_path, _BASE_CONFIG, _CONTENT_BY_URL[_BASE_CONFIG.url])
+    # Right size, wrong bytes: must not be trusted.
+    _place_in_whole_bundle_layout(tmp_path, _BASE_TOKENIZER, b"x" * _BASE_TOKENIZER.size_bytes)
+    # Another engine's weights, already on disk, are kept rather than thrown away.
+    _place_in_whole_bundle_layout(tmp_path, _TINY_WEIGHTS, _CONTENT_BY_URL[_TINY_WEIGHTS.url])
+    downloaded_urls: list[str] = []
+    service = DependencyManagementService(concurrency_group=test_root_concurrency_group)
+    with (
+        patch(_PIN_TARGET, _PIN),
+        patch("httpx.stream", side_effect=_make_stream_factory(_CONTENT_BY_URL, downloaded_urls)),
+    ):
+        result = _run_install(service, _BASE)
+
+        assert result.success is True
+        assert set(downloaded_urls) == {_VAD.url, _BASE_TOKENIZER.url, _BASE_WEIGHTS.url}
+        assert _status_of(service, _BASE).is_installed is True
+        assert _status_of(service, _TINY).is_installed is True
+    assert not (_voice_models_dir(tmp_path) / "version-1").exists()
+
+
+@patch("sculptor.services.dependency_management_service.get_internal_folder")
+def test_download_size_counts_files_the_whole_bundle_layout_holds_as_already_here(
+    mock_folder: MagicMock, tmp_path: Path
+) -> None:
+    mock_folder.return_value = tmp_path
+    service = DependencyManagementService.model_construct(concurrency_group=_make_mock_cg())
+    with patch(_PIN_TARGET, _PIN):
+        before = _status_of(service, _TINY).download_size_bytes
+        # The base engine's copy of a tokenizer the tiny engine pins with the same bytes.
+        _place_in_whole_bundle_layout(tmp_path, _BASE_TOKENIZER, _CONTENT_BY_URL[_BASE_TOKENIZER.url])
+
+        assert _status_of(service, _TINY).download_size_bytes == before - _TINY_TOKENIZER.size_bytes
+        assert _status_of(service, _TINY).is_installed is False
+
+
+@patch("sculptor.services.dependency_management_service.get_internal_folder")
+def test_an_install_drops_kept_files_the_pin_no_longer_lists(
+    mock_folder: MagicMock, tmp_path: Path, test_root_concurrency_group: Any
+) -> None:
+    mock_folder.return_value = tmp_path
+    stray = _voice_models_dir(tmp_path) / "files" / hashlib.sha256(b"an older pin's weights").hexdigest()
+    stray.parent.mkdir(parents=True)
+    stray.write_bytes(b"an older pin's weights")
+    _store(tmp_path, _TINY_WEIGHTS)
+    service = DependencyManagementService(concurrency_group=test_root_concurrency_group)
+    with patch(_PIN_TARGET, _PIN), patch("httpx.stream", side_effect=_make_stream_factory(_CONTENT_BY_URL)):
+        assert _run_install(service, _BASE).success is True
+
+    assert not stray.exists()
+    assert _stored_path(tmp_path, _TINY_WEIGHTS).exists()
+
+
+@patch("sculptor.services.dependency_management_service.get_internal_folder")
+def test_starting_up_drops_kept_files_the_pin_no_longer_lists_with_no_install_needed(
+    mock_folder: MagicMock, tmp_path: Path
+) -> None:
+    mock_folder.return_value = tmp_path
+    stray = _voice_models_dir(tmp_path) / "files" / hashlib.sha256(b"an older pin's weights").hexdigest()
+    stray.parent.mkdir(parents=True)
+    stray.write_bytes(b"an older pin's weights")
+    _store(tmp_path, _BASE_WEIGHTS)
+    service = DependencyManagementService.model_construct(concurrency_group=_make_mock_cg())
+    with patch(_PIN_TARGET, _PIN), patch("sculptor.services.dependency_management_service.get_managed_tools", list):
+        service._cleanup_stale_state()
+
+    assert not stray.exists()
+    assert _stored_path(tmp_path, _BASE_WEIGHTS).exists()

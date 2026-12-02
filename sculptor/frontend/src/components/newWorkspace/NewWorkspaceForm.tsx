@@ -1,10 +1,11 @@
 import { Button, Callout, Flex, Link, Skeleton, Switch, Tooltip } from "@radix-ui/themes";
 import { useAtom, useAtomValue } from "jotai";
-import type { ReactElement } from "react";
+import type { ChangeEvent, ReactElement } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { EffortLevel, ModelOption, WorkspaceInitializationStrategy } from "~/api";
 import { ElementIds, getActiveProjects, getMostRecentlyUsedProject, type LlmModel, ModelCatalogState } from "~/api";
+import { useDictation } from "~/common/hooks/useDictation.ts";
 import {
   lastUsedAgentTypeAtom,
   resolveEffectiveAgentType,
@@ -22,6 +23,7 @@ import { useOpenSettings } from "~/common/state/hooks/useOpenSettings.ts";
 import { usePiModels } from "~/common/state/hooks/usePiModels.ts";
 import { useRepoInfo } from "~/common/state/hooks/useRepoInfo.ts";
 import { useTerminalAgentRegistrations } from "~/common/state/hooks/useTerminalAgentRegistrations.ts";
+import { withDictationNote } from "~/common/utils/dictationNote.ts";
 import { hasNoUsableModel } from "~/common/utils/modelConstants.ts";
 import { isDismissibleOverlayOpen } from "~/common/utils/overlays.ts";
 import {
@@ -33,7 +35,8 @@ import {
   WORKSPACE_MODE_RULES,
 } from "~/common/utils/workspaceModeRules.ts";
 import { workspaceVcsOf } from "~/common/utils/workspaceVcs.ts";
-import { createVoiceDraftComposer } from "~/common/voice/draftComposer.ts";
+import { DictationButton } from "~/components/dictation/DictationButton.tsx";
+import { DictationNotice } from "~/components/dictation/DictationNotice.tsx";
 import { KeyboardHint } from "~/components/KeyboardHint.tsx";
 import { ModelSelector } from "~/components/ModelSelector.tsx";
 import { AgentSettingsControls } from "~/components/newWorkspace/AgentSettingsControls.tsx";
@@ -51,6 +54,7 @@ import {
   newWorkspaceDraftAtom,
 } from "~/components/newWorkspace/newWorkspaceAtoms.ts";
 import { RepoSelector } from "~/components/newWorkspace/RepoSelector.tsx";
+import { createTextareaDictationSpan } from "~/components/newWorkspace/utils/textareaDictationSpan.ts";
 import { Toast } from "~/components/Toast.tsx";
 import { getMetaKey, isModifierPressed } from "~/electron/platform.ts";
 import { SettingsSection } from "~/pages/settings/sections.ts";
@@ -162,6 +166,11 @@ export const NewWorkspaceForm = ({
   );
   const [workspaceName, setWorkspaceName] = useState<string>(() => initialTitle ?? draft?.title ?? "");
   const [prompt, setPrompt] = useState<string>(() => initialPrompt ?? draft?.prompt ?? "");
+  // Whether dictation wrote into the prompt: the workspace's first message then carries the dictation note. A
+  // caller's seed is never dictated.
+  const [isPromptDictated, setIsPromptDictated] = useState<boolean>(
+    () => initialPrompt === undefined && (draft?.isPromptDictated ?? false),
+  );
   // The mode the user picked in this open (or the draft's); unset falls back
   // to the selected repository's last mode.
   const [pickedMode, setPickedMode] = useState<WorkspaceInitializationStrategy | undefined>(() => draft?.mode);
@@ -263,6 +272,7 @@ export const NewWorkspaceForm = ({
       sourceBranch: userSelectedBranch,
       agentTypeValue,
       piSelectionOverride,
+      isPromptDictated: isPromptDictated && prompt !== initialPrompt,
     };
   });
   useEffect(() => {
@@ -392,34 +402,37 @@ export const NewWorkspaceForm = ({
     setShuffleNonce((prev) => prev + 1);
   }, []);
 
-  const promptVoiceComposerRef = useRef(createVoiceDraftComposer());
-  const [isVoiceCaptureLocked, setIsVoiceCaptureLocked] = useState(false);
-
-  // Read the live prompt from the textarea rather than closing over state: the
-  // composer calls are stateful, so they must run once per event — never inside
-  // a functional setState updater, which StrictMode invokes twice.
-  const readPromptDraft = useCallback((): string => promptTextareaRef.current?.value ?? "", []);
-
-  const handleAppendPromptTranscript = useCallback(
-    (text: string): void => {
-      setPrompt(promptVoiceComposerRef.current.commitText(readPromptDraft(), text));
-    },
-    [readPromptDraft],
+  // Dictation writes at the prompt's caret; the form is the surface its shortcut belongs to.
+  const createDictationWriter = useCallback(
+    () =>
+      createTextareaDictationSpan({
+        getTextarea: () => promptTextareaRef.current,
+        onTextChange: setPrompt,
+        onFinalWordsLanded: () => setIsPromptDictated(true),
+      }),
+    [],
   );
+  const focusPrompt = useCallback((): void => promptTextareaRef.current?.focus(), []);
+  const dictation = useDictation({
+    createWriter: createDictationWriter,
+    surfaceRef: formRef,
+    isDisabled: isCreating,
+    focusTextbox: focusPrompt,
+    resetKey: "new-workspace",
+  });
+  const { deferSend, handleTextEntered, isDictating } = dictation;
 
-  const handlePromptVoicePreview = useCallback(
-    (preview: string): void => {
-      setPrompt(promptVoiceComposerRef.current.previewText(readPromptDraft(), preview));
+  const handlePromptChange = useCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>): void => {
+      const next = event.target.value;
+      setPrompt(next);
+      // An emptied prompt holds no dictated words, whatever emptied it.
+      if (next.trim() === "") setIsPromptDictated(false);
+      // Text entered while the speech model's load is shown is the user going back to typing.
+      handleTextEntered();
     },
-    [readPromptDraft],
+    [handleTextEntered],
   );
-
-  const handlePromptVoiceDiscard = useCallback((): void => {
-    const restored = promptVoiceComposerRef.current.discard();
-    if (restored !== null) {
-      setPrompt(restored);
-    }
-  }, []);
 
   const isPromptEmpty = prompt.trim() === "";
   // The pi catalog as the ModelSelector consumes it: the fetched list, or
@@ -462,13 +475,18 @@ export const NewWorkspaceForm = ({
     isPiPromptBlocked ||
     isBlockedOnJj;
 
+  // A create that waits for the dictation's last words runs the form's latest submit once they are in.
+  const handleSubmitRef = useRef<() => Promise<void>>(async () => undefined);
+
   const handleSubmit = useCallback(async (): Promise<void> => {
     if (isSubmitDisabled || selectedProjectId === null) return;
+    // One action creates with what was said: the dictation's words are finished first, and the create follows.
+    if (deferSend(() => void handleSubmitRef.current())) return;
 
     const result = await createWorkspace({
       projectId: selectedProjectId,
       workspaceName,
-      prompt,
+      prompt: isPromptDictated ? withDictationNote(prompt) : prompt,
       mode,
       sourceBranch,
       branchName: effectiveBranchName,
@@ -525,6 +543,7 @@ export const NewWorkspaceForm = ({
       // rather than silently carrying into the next workspace.
       setWorkspaceName(initialTitle ?? "");
       setPrompt(initialPrompt ?? "");
+      setIsPromptDictated(false);
       setIsAgentPlanMode(false);
       setBranchNameOverride(initialBranchName ?? null);
       setShuffleNonce((prev) => prev + 1);
@@ -544,6 +563,8 @@ export const NewWorkspaceForm = ({
     createWorkspace,
     workspaceName,
     prompt,
+    isPromptDictated,
+    deferSend,
     sourceBranch,
     agentTypeValue,
     registrations,
@@ -560,6 +581,10 @@ export const NewWorkspaceForm = ({
     onCreated,
     setDraft,
   ]);
+
+  useEffect(() => {
+    handleSubmitRef.current = handleSubmit;
+  }, [handleSubmit]);
 
   // Effects — Cmd+Enter creates from anywhere in the form. An overlay open over
   // the form (e.g. the Add Repository dialog or an open Select) owns Cmd+Enter for
@@ -708,11 +733,13 @@ export const NewWorkspaceForm = ({
             />
           </div>
 
+          {dictation.notice !== undefined && <DictationNotice {...dictation.notice} />}
           <textarea
             ref={promptTextareaRef}
             value={prompt}
-            onChange={(e): void => setPrompt(e.target.value)}
-            disabled={isVoiceCaptureLocked}
+            onChange={handlePromptChange}
+            // Read-only while dictation owns the prompt, from the press until its last words land.
+            readOnly={isDictating}
             placeholder="Describe a task for the agent (optional)"
             className={styles.promptTextarea}
             data-testid={ElementIds.NEW_WORKSPACE_PROMPT_TEXTAREA}
@@ -738,10 +765,7 @@ export const NewWorkspaceForm = ({
                 fastModeSuppressedReason={fastModeSuppressedReason}
                 isPlanMode={isAgentPlanMode}
                 onPlanModeToggle={(): void => setIsAgentPlanMode((v) => !v)}
-                onAppendTranscript={handleAppendPromptTranscript}
-                onPreviewChange={handlePromptVoicePreview}
-                onPreviewDiscard={handlePromptVoiceDiscard}
-                onCaptureLockChange={setIsVoiceCaptureLocked}
+                dictationButton={dictation.isOffered ? <DictationButton {...dictation.button} /> : undefined}
               />
             ) : effectiveAgentType === "pi" ? (
               <Flex align="center" gap="2" data-testid={ElementIds.NEW_WORKSPACE_PI_MODEL_PICKER}>

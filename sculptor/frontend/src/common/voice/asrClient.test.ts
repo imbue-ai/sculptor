@@ -22,14 +22,19 @@ const CONFIG = {
   wasmBaseUrl: "https://app.test/vendor/voice/transformers-ort/",
   token: null,
   tokenParam: "x-session-token",
-  device: "wasm" as const,
-  dtype: "q8" as const,
+  modelId: "onnx-community/moonshine-base-ONNX",
+  maxTokensPerSecond: 6.5,
 };
 
-let createAsrClient: (config: AsrClientConfig) => AsrClient;
+let createAsrClient: (inputs: {
+  config: AsrClientConfig;
+  onProgress: (loadedBytes: number, totalBytes: number) => void;
+}) => AsrClient;
 
-const makeClient = (): { client: AsrClient; worker: FakeWorker } => {
-  const client = createAsrClient(CONFIG);
+const makeClient = (
+  onProgress: (loadedBytes: number, totalBytes: number) => void = (): void => undefined,
+): { client: AsrClient; worker: FakeWorker } => {
+  const client = createAsrClient({ config: CONFIG, onProgress });
   const worker = FakeWorker.instances[FakeWorker.instances.length - 1];
   return { client, worker };
 };
@@ -54,6 +59,15 @@ describe("createAsrClient", () => {
 
     await expect(client.ready).resolves.toBeUndefined();
     expect(client.isDead).toBe(false);
+  });
+
+  it("hands on how far the model's load has got", () => {
+    const onProgress = vi.fn();
+    const { worker } = makeClient(onProgress);
+
+    worker.emit({ type: "progress", loadedBytes: 40, totalBytes: 400 });
+
+    expect(onProgress).toHaveBeenCalledWith(40, 400);
   });
 
   it("transfers audio buffers and resolves the matching result", async () => {
@@ -91,8 +105,20 @@ describe("createAsrClient", () => {
     worker.emit({ type: "init-error", message: "no model" });
 
     await expect(client.ready).rejects.toThrow("no model");
+    // The module is imported afresh per test, so the error is told by its name rather than its class.
+    await expect(client.ready).rejects.toMatchObject({ name: "SpeechEngineLoadError" });
     expect(client.isDead).toBe(true);
     expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when it dies, with why", async () => {
+    const { client, worker } = makeClient();
+    worker.emit({ type: "ready" });
+    await client.ready;
+
+    worker.onerror?.({ message: "The worker ran out of memory" });
+
+    await expect(client.dead).resolves.toHaveProperty("message", "The worker ran out of memory");
   });
 
   it("dies on a worker crash: pending requests reject and later ones refuse", async () => {
@@ -104,6 +130,7 @@ describe("createAsrClient", () => {
     worker.onerror?.({ message: "boom" });
 
     await expect(pending).rejects.toThrow("boom");
+    await expect(pending).rejects.toMatchObject({ name: "SpeechEngineLostError" });
     expect(client.isDead).toBe(true);
     expect(worker.terminate).toHaveBeenCalledTimes(1);
     await expect(client.transcribe(new Float32Array(4))).rejects.toThrow("not running");

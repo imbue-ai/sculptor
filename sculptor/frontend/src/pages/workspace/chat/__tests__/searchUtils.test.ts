@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatMessage } from "~/api";
 import { ChatMessageRole } from "~/api";
+import { withDictationNote } from "~/common/utils/dictationNote.ts";
 
 import { extractSearchableText, findMatches, splitMarkdownSegments } from "../searchUtils.ts";
 
@@ -198,5 +199,18 @@ describe("findMatches", () => {
     const messages = [makeMessage("1", [makeTextBlock(md)])];
     const matches = findMatches(messages, "hello");
     expect(matches).toHaveLength(3);
+  });
+});
+
+describe("searching a dictated message", () => {
+  it("finds the words a person sent, and nothing in the dictation note the model was given", () => {
+    const message = {
+      id: "u1",
+      role: ChatMessageRole.USER,
+      content: [makeTextBlock(withDictationNote("rename the parser"))],
+    } as unknown as ChatMessage;
+
+    expect(extractSearchableText(message)).toEqual([{ blockIndex: 0, text: "rename the parser", type: "text" }]);
+    expect(findMatches([message], "transcribed")).toEqual([]);
   });
 });

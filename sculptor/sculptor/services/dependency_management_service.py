@@ -49,6 +49,8 @@ from sculptor.services.managed_tools import get_managed_tools
 from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.voice_models import VOICE_MODELS_PIN
 from sculptor.services.voice_models import VOICE_MODELS_TOOL_NAME
+from sculptor.services.voice_models import VoiceModelEngineId
+from sculptor.services.voice_models import VoiceModelFile
 from sculptor.services.voice_models import find_voice_model_file
 from sculptor.services.workspace_service.environment_manager.env_file_parser import parse_env_file
 from sculptor.services.workspace_service.environment_manager.environments.spawned_pty_process import TERMINAL_TYPE
@@ -72,6 +74,7 @@ from sculptor.web.data_types import JjUnsupportedGit
 from sculptor.web.data_types import JjUnsupportedVersion
 from sculptor.web.data_types import LoginShellJj
 from sculptor.web.data_types import VersionRangeInfo
+from sculptor.web.data_types import VoiceModelStatus
 
 
 class InstallResult(FrozenModel):
@@ -105,6 +108,8 @@ class JjIdentityError(Exception):
 DEPENDENCIES_DIR_NAME = "dependencies"
 _VERSION_DIR_PREFIX = "version-"
 _TEMP_DIR_PREFIX = "tmp-"
+# Inside the voice-models dir: every kept file, named by its sha256.
+_VOICE_MODEL_FILES_DIR_NAME = "files"
 _DOWNLOAD_CHUNK_SIZE_BYTES = 65536
 # Versions to keep when a tool has no ManagedTool conformer to override it.
 _DEFAULT_RETENTION_KEEP = 2
@@ -260,9 +265,18 @@ def _get_voice_models_dir() -> Path:
     return get_internal_folder() / DEPENDENCIES_DIR_NAME / VOICE_MODELS_TOOL_NAME.lower()
 
 
-def _get_voice_models_version_dir() -> Path:
-    """The active (pinned-version) directory of the voice-models bundle."""
-    return _get_voice_models_dir() / f"{_VERSION_DIR_PREFIX}{VOICE_MODELS_PIN.version}"
+def _get_voice_model_files_dir() -> Path:
+    """Where each voice-model file is kept, named by its sha256.
+
+    A file gets there only by a rename once its bytes check out, so one that is
+    there is whole and verified, and files two engines pin with the same bytes
+    are kept once.
+    """
+    return _get_voice_models_dir() / _VOICE_MODEL_FILES_DIR_NAME
+
+
+def _kept_voice_model_file(file: VoiceModelFile) -> Path:
+    return _get_voice_model_files_dir() / file.sha256
 
 
 class _ManagedDownloadError(Exception):
@@ -287,32 +301,120 @@ def _report_single_file_progress(
         progress_callback(bytes_downloaded, stream_total_bytes or pinned_size)
 
 
-def _report_bundle_file_progress(
+def _report_multi_file_progress(
     progress_callback: Callable[[int, int | None], None],
     completed_bytes: int,
-    bundle_total_bytes: int,
+    install_total_bytes: int,
     file_bytes_downloaded: int,
     _stream_total_bytes: int | None,
 ) -> None:
-    """Chunk hook for one file of a multi-file bundle: cumulative bytes against the pinned bundle total."""
-    progress_callback(completed_bytes + file_bytes_downloaded, bundle_total_bytes)
+    """Chunk hook for one file of a multi-file install: cumulative bytes against the install's total."""
+    progress_callback(completed_bytes + file_bytes_downloaded, install_total_bytes)
 
 
-def _is_voice_models_bundle_installed() -> bool:
-    """Whether every pinned file of the pinned bundle version is present on disk."""
-    version_dir = _get_voice_models_version_dir()
-    return all((version_dir / file.serve_path).is_file() for file in VOICE_MODELS_PIN.files)
+def _is_voice_model_file_kept(file: VoiceModelFile) -> bool:
+    return _kept_voice_model_file(file).is_file()
+
+
+def _distinct_voice_model_files(files: Sequence[VoiceModelFile]) -> list[VoiceModelFile]:
+    """``files`` with each content once, since a file is downloaded and kept by its sha256."""
+    by_sha256: dict[str, VoiceModelFile] = {}
+    for file in files:
+        by_sha256.setdefault(file.sha256, file)
+    return list(by_sha256.values())
+
+
+def _find_whole_bundle_copy(file: VoiceModelFile) -> Path | None:
+    """A copy of ``file``'s bytes in the whole-bundle layout (``version-<n>/<serve path>``).
+
+    That layout kept every pinned file of a pin version in one directory. A copy is
+    looked for at the serve path of every pinned file with the same sha256, and at
+    the file's size. The size only nominates a candidate: adopting one checks its
+    sha256 first.
+    """
+    voice_models_dir = _get_voice_models_dir()
+    if not voice_models_dir.is_dir():
+        return None
+    serve_paths = [pinned.serve_path for pinned in VOICE_MODELS_PIN.files if pinned.sha256 == file.sha256]
+    for entry in sorted(voice_models_dir.iterdir()):
+        if not entry.is_dir() or not _is_version_dir(entry.name):
+            continue
+        for serve_path in serve_paths:
+            candidate = entry / serve_path
+            if candidate.is_file() and candidate.stat().st_size == file.size_bytes:
+                return candidate
+    return None
+
+
+def _voice_model_download_size_bytes(files: Sequence[VoiceModelFile]) -> int:
+    """The bytes installing ``files`` downloads: those neither kept nor in the whole-bundle layout."""
+    return sum(
+        file.size_bytes
+        for file in _distinct_voice_model_files(files)
+        if not _is_voice_model_file_kept(file) and _find_whole_bundle_copy(file) is None
+    )
+
+
+def _sha256_of_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(functools.partial(f.read, _DOWNLOAD_CHUNK_SIZE_BYTES), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _adopt_whole_bundle_files() -> None:
+    """Keep every pinned file the whole-bundle layout holds whose bytes check out, then remove that layout.
+
+    Every pinned file is adopted, not only the ones the install at hand needs: the
+    layout is removed once read, and a file already on disk costs nothing to keep.
+    """
+    for file in VOICE_MODELS_PIN.files:
+        if _is_voice_model_file_kept(file):
+            continue
+        candidate = _find_whole_bundle_copy(file)
+        if candidate is not None and _sha256_of_file(candidate) == file.sha256:
+            os.replace(candidate, _kept_voice_model_file(file))
+    for entry in _get_voice_models_dir().iterdir():
+        if entry.is_dir() and _is_version_dir(entry.name):
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def _remove_unpinned_voice_model_files() -> None:
+    """Delete kept files whose bytes no pinned file has, which a change to the pin leaves behind."""
+    pinned_sha256s = {file.sha256 for file in VOICE_MODELS_PIN.files}
+    for entry in _get_voice_model_files_dir().iterdir():
+        if entry.is_file() and entry.name not in pinned_sha256s:
+            entry.unlink(missing_ok=True)
+
+
+def _install_progress_of(
+    engine_id: VoiceModelEngineId,
+    queue: Sequence[VoiceModelEngineId],
+    running_progress: InstallProgress | None,
+    download_size_bytes: int,
+) -> InstallProgress | None:
+    """An install's progress: what the running one's download reports, and none of its bytes yet for one waiting."""
+    if engine_id not in queue:
+        return None
+    if engine_id == queue[0] and running_progress is not None:
+        return running_progress
+    return InstallProgress(tool=VOICE_MODELS_TOOL_NAME, bytes_downloaded=0, total_bytes=download_size_bytes)
 
 
 class VoiceModelsInstaller:
-    """Owns the voice-models bundle install lifecycle: state, progress, thread.
+    """Owns the voice-model install lifecycle: what is asked for, its progress and errors, and the download thread.
 
-    Kept beside (not inside) the per-tool machinery because the bundle is not a
+    Kept beside (not inside) the per-tool machinery because voice models are not a
     ``Dependency``: that enum is the agent-environment tool vocabulary, and
     voice models must never be provisioned into agent environments. The shared
     mechanisms — the download core, the install lock serializing all managed
     downloads, and the notifier/status pipeline — are injected; every piece of
     state the installer owns is guarded by its own single lock.
+
+    An install is for one engine, the one a page dictates with. They run one at a
+    time on one thread, in the order asked for, so a page asking for another engine
+    while one downloads waits its turn.
     """
 
     def __init__(
@@ -331,92 +433,94 @@ class VoiceModelsInstaller:
         self._ensure_progress_notifier = ensure_progress_notifier
         self._notify_observers = notify_observers
         self._lock = threading.Lock()
-        self._installing = False
+        # Asked for and not finished, in the order asked; the first is the one downloading.
+        self._queue: list[VoiceModelEngineId] = []
         self._progress: InstallProgress | None = None
-        self._error: str | None = None
+        self._error_by_engine: dict[VoiceModelEngineId, str] = {}
+        self._is_thread_running = False
         self._thread: ObservableThread | None = None
 
     @property
     def is_installing(self) -> bool:
         with self._lock:
-            return self._installing
+            return bool(self._queue)
 
     @property
     def thread(self) -> ObservableThread | None:
         with self._lock:
             return self._thread
 
-    def build_info(self) -> DependencyInfo:
-        """Build the status entry for the voice-models bundle.
+    def build_statuses(self) -> tuple[VoiceModelStatus, ...]:
+        """Build the status of every engine.
 
         Data files rather than a binary, so there is no path, mode, or version
-        probe: installed means every pinned file of the pinned bundle version is
-        on disk.
+        probe: installed means every file the engine loads is kept.
         """
         with self._lock:
+            queue = tuple(self._queue)
             progress = self._progress
-            error = self._error
-        installed = _is_voice_models_bundle_installed()
-        return DependencyInfo(
-            installed=installed,
-            version=VOICE_MODELS_PIN.version if installed else None,
-            managed_version=VOICE_MODELS_PIN.version if installed else None,
-            install_progress=progress,
-            install_error=error,
-        )
+            error_by_engine = dict(self._error_by_engine)
+        statuses: list[VoiceModelStatus] = []
+        for engine_id, files in VOICE_MODELS_PIN.engine_files.items():
+            download_size_bytes = _voice_model_download_size_bytes(files)
+            statuses.append(
+                VoiceModelStatus(
+                    engine_id=engine_id,
+                    is_installed=all(_is_voice_model_file_kept(file) for file in files),
+                    download_size_bytes=download_size_bytes,
+                    install_progress=_install_progress_of(engine_id, queue, progress, download_size_bytes),
+                    install_error=error_by_engine.get(engine_id),
+                )
+            )
+        return tuple(statuses)
 
-    def install(self) -> InstallResult:
-        """Trigger installation of the voice-models bundle.
+    def install(self, engine_id: VoiceModelEngineId) -> InstallResult:
+        """Ask for the voice model of one engine.
 
-        Fire-and-forget like the tool installs: the bundle's contents come from
-        the static in-repo pin (no resolution step), so this only seeds the
-        aggregate progress and spawns the tracked download thread. Progress and
-        errors flow through the same notifier/status pipeline as the tools.
+        Fire-and-forget like the tool installs: the files come from the static
+        in-repo pin (no resolution step), so this only queues the install and
+        makes sure the download thread runs. Progress and errors flow through the
+        same notifier/status pipeline as the tools.
         """
         if self._stop_requested.is_set():
             return InstallResult(success=False, error="Service is shutting down")
+        if VOICE_MODELS_PIN.files_for(engine_id) is None:
+            return InstallResult(success=False, error=f"No voice model is pinned for {engine_id}")
 
         with self._lock:
-            if self._installing:
+            if engine_id in self._queue:
                 return InstallResult(success=True, in_progress=True)
-            self._installing = True
-            # Starting a fresh attempt clears the error from a prior one.
-            self._error = None
-            self._progress = InstallProgress(
-                tool=VOICE_MODELS_TOOL_NAME,
-                bytes_downloaded=0,
-                total_bytes=VOICE_MODELS_PIN.total_size_bytes,
-            )
+            # Asking again clears the error from a prior attempt.
+            self._error_by_engine.pop(engine_id, None)
+            self._queue.append(engine_id)
+            is_thread_needed = not self._is_thread_running
+            self._is_thread_running = True
 
         self._ensure_progress_notifier()
-
-        thread = self._start_thread(self._run_install, "dependency-management-voice-models-download")
-        with self._lock:
-            self._thread = thread
+        if is_thread_needed:
+            thread = self._start_thread(self._run_installs, "dependency-management-voice-models-download")
+            with self._lock:
+                self._thread = thread
         self._notify_observers()
 
         return InstallResult(success=True)
 
-    def _run_install(self) -> None:
-        """Background thread: drive the bundle install and own its bookkeeping."""
-        error: str | None = None
-        try:
-            # Serialize with any tool install via the shared install lock.
-            with self._install_lock:
-                result = self._download_verify_stage(self._on_progress)
-            if result.success:
-                logger.info("Background install of voice models bundle {} succeeded", result.version)
-            else:
-                error = result.error or "Installation failed"
-                logger.info("Background install failed: {}", result.error)
-        except Exception as e:
-            error = f"Installation failed: {e}"
-            logger.opt(exception=True).warning("Background install failed")
-        finally:
+    def _run_installs(self) -> None:
+        """Background thread: install what is asked for, one at a time, until nothing is left."""
+        while True:
             with self._lock:
-                self._installing = False
+                if not self._queue or self._stop_requested.is_set():
+                    self._queue.clear()
+                    self._is_thread_running = False
+                    return
+                engine_id = self._queue[0]
                 self._progress = None
-                self._error = error
+            error = self._install(engine_id)
+            with self._lock:
+                self._queue.pop(0)
+                self._progress = None
+                if error is not None:
+                    self._error_by_engine[engine_id] = error
             # Best-effort push, skipped under shutdown for the same reasons as
             # _run_managed_install_download.
             if not self._stop_requested.is_set():
@@ -425,8 +529,24 @@ class VoiceModelsInstaller:
                 except InvalidConcurrencyGroupStateError:
                     logger.debug("Skipping status notify: concurrency group is exiting")
 
+    def _install(self, engine_id: VoiceModelEngineId) -> str | None:
+        """Install one engine: the error to report, or None once it is installed."""
+        files = VOICE_MODELS_PIN.engine_files[engine_id]
+        try:
+            # Serialize with any tool install via the shared install lock.
+            with self._install_lock:
+                result = self._download_verify_stage(files, self._on_progress)
+        except Exception as e:
+            logger.opt(exception=True).warning("Background install failed")
+            return f"Installation failed: {e}"
+        if result.success:
+            logger.info("Background install of the {} voice model succeeded", engine_id)
+            return None
+        logger.info("Background install failed: {}", result.error)
+        return result.error or "Installation failed"
+
     def _on_progress(self, bytes_downloaded: int, total_bytes: int | None) -> None:
-        """Record the bundle's aggregate install progress (download-thread hot path)."""
+        """Record the running install's aggregate progress (download-thread hot path)."""
         with self._lock:
             self._progress = InstallProgress(
                 tool=VOICE_MODELS_TOOL_NAME,
@@ -434,56 +554,49 @@ class VoiceModelsInstaller:
                 total_bytes=total_bytes,
             )
 
-    def _download_verify_stage(self, progress_callback: Callable[[int, int | None], None]) -> InstallResult:
-        """Download -> verify -> activate flow for the voice-models bundle.
+    def _download_verify_stage(
+        self,
+        files: Sequence[VoiceModelFile],
+        progress_callback: Callable[[int, int | None], None],
+    ) -> InstallResult:
+        """Download -> verify -> keep flow for the files one engine loads.
 
-        The multi-file variant of the tool flow: every pinned file is downloaded
-        into one staging dir (at its serve path) and verified against its pinned
-        sha256, then the whole tree is atomic-renamed into the versioned slot.
-        Progress is aggregated across files (cumulative bytes against the pinned
-        bundle total) so the UI gets a single 0-100%. These are data files, not
-        executables, so there is no ``--version`` gate.
+        Each file is downloaded into a staging dir and verified against its pinned
+        sha256, then renamed into the store under that sha256. A file already kept
+        is not downloaded again, nor is one the whole-bundle layout holds, which is
+        adopted after the same check. Progress counts the bytes downloaded against
+        the bytes this install downloads, so the UI gets a single 0-100%. These are
+        data files, not executables, so there is no ``--version`` gate.
         """
-        bundle_dir = _get_voice_models_dir()
-        bundle_dir.mkdir(parents=True, exist_ok=True)
-        staging_dir = bundle_dir / f"{_TEMP_DIR_PREFIX}{uuid.uuid4()}"
+        files_dir = _get_voice_model_files_dir()
+        files_dir.mkdir(parents=True, exist_ok=True)
+        staging_dir = _get_voice_models_dir() / f"{_TEMP_DIR_PREFIX}{uuid.uuid4()}"
         staging_dir.mkdir()
-        total_bytes = VOICE_MODELS_PIN.total_size_bytes
 
         try:
+            _adopt_whole_bundle_files()
+            missing = [file for file in _distinct_voice_model_files(files) if not _is_voice_model_file_kept(file)]
+            total_bytes = sum(file.size_bytes for file in missing)
             bytes_downloaded_before_current_file = 0
-            for file in VOICE_MODELS_PIN.files:
-                destination = staging_dir / file.serve_path
-                destination.parent.mkdir(parents=True, exist_ok=True)
+            for file in missing:
+                staged = staging_dir / file.sha256
                 on_chunk = functools.partial(
-                    _report_bundle_file_progress, progress_callback, bytes_downloaded_before_current_file, total_bytes
+                    _report_multi_file_progress, progress_callback, bytes_downloaded_before_current_file, total_bytes
                 )
                 try:
-                    self._download_file(file.url, destination, file.sha256, on_chunk)
+                    self._download_file(file.url, staged, file.sha256, on_chunk)
                 except _ManagedDownloadError as e:
                     return InstallResult(success=False, error=f"{file.serve_path}: {e}")
+                os.replace(staged, _kept_voice_model_file(file))
                 # Advance by the pinned size (not the streamed byte count) so the
                 # aggregate stays consistent with the pinned total; the checksum
                 # already guarantees they match.
                 bytes_downloaded_before_current_file += file.size_bytes
 
-            # Activate via atomic rename of the staged tree into the versioned slot.
-            final_dir = _get_voice_models_version_dir()
-            if final_dir.exists():
-                shutil.rmtree(final_dir)
-            os.rename(str(staging_dir), str(final_dir))
-
-            # Only the pinned bundle version is ever served; stale versions are
-            # tens of megabytes of dead weight, so keep none of them.
-            for entry in bundle_dir.iterdir():
-                if entry.is_dir() and _is_version_dir(entry.name) and entry != final_dir:
-                    shutil.rmtree(entry, ignore_errors=True)
-
-            return InstallResult(success=True, version=VOICE_MODELS_PIN.version, path=str(final_dir))
+            _remove_unpinned_voice_model_files()
+            return InstallResult(success=True, path=str(files_dir))
 
         finally:
-            # On success the rename consumed staging_dir, so this only fires on
-            # failure paths.
             shutil.rmtree(staging_dir, ignore_errors=True)
 
 
@@ -676,8 +789,8 @@ class DependencyManagementService(Service):
     # Per-tool reference to the in-flight install thread so stop() can wait for
     # each one's finally block to complete before the concurrency group exits.
     _install_thread: dict[Dependency, ObservableThread] = PrivateAttr(default_factory=dict)
-    # The voice-models bundle installer (created on first use); see
-    # VoiceModelsInstaller for why the bundle lives beside the per-tool dicts.
+    # The voice-models installer (created on first use); see VoiceModelsInstaller
+    # for why voice models live beside the per-tool dicts.
     _voice_models_installer: VoiceModelsInstaller | None = PrivateAttr(default=None)
 
     def start(self) -> None:
@@ -1335,7 +1448,7 @@ class DependencyManagementService(Service):
             ),
             jj_readiness=jj_readiness,
             login_shell_jj=login_shell_jj,
-            voice_models=self._get_voice_models_installer().build_info(),
+            voice_models=self._get_voice_models_installer().build_statuses(),
         )
 
     def _build_optional_tool_info(
@@ -1611,21 +1724,12 @@ class DependencyManagementService(Service):
         return self.concurrency_group.start_new_thread(target=target, name=name, is_checked=False)
 
     def resolve_voice_model_path(self, serve_path: str) -> Path | None:
-        """Resolve a pinned voice-models file to its on-disk path in the active bundle.
-
-        Returns None when *serve_path* is not in the pinned allowlist, escapes the
-        bundle directory, or is not installed yet.
-        """
+        """Resolve a pinned voice-model file to where it is kept; None when it is not pinned or not installed yet."""
         pinned = find_voice_model_file(serve_path)
         if pinned is None:
             return None
-        version_dir = _get_voice_models_version_dir().resolve()
-        file_path = (version_dir / pinned.serve_path).resolve()
-        if not file_path.is_relative_to(version_dir):
-            return None
-        if not file_path.is_file():
-            return None
-        return file_path
+        kept = _kept_voice_model_file(pinned)
+        return kept if kept.is_file() else None
 
     def _get_managed_version(self, tool: Dependency) -> str | None:
         """Get the highest installed managed version for a tool."""
@@ -1839,9 +1943,9 @@ class DependencyManagementService(Service):
                 except InvalidConcurrencyGroupStateError:
                     logger.debug("Skipping status notify: concurrency group is exiting")
 
-    def install_voice_models(self) -> InstallResult:
-        """Trigger installation of the voice-models bundle (see VoiceModelsInstaller)."""
-        return self._get_voice_models_installer().install()
+    def install_voice_model(self, engine_id: VoiceModelEngineId) -> InstallResult:
+        """Trigger installation of one engine's voice model (see VoiceModelsInstaller)."""
+        return self._get_voice_models_installer().install(engine_id)
 
     def _download_file_verified(
         self,
@@ -2010,6 +2114,10 @@ class DependencyManagementService(Service):
         voice_models_dir = _get_voice_models_dir()
         if voice_models_dir.is_dir():
             _remove_stale_temp_dirs(voice_models_dir)
+        # A change to the pin can leave every file it still lists in place, so no
+        # install comes along to drop the ones it stopped listing.
+        if _get_voice_model_files_dir().is_dir():
+            _remove_unpinned_voice_model_files()
 
 
 def _remove_stale_temp_dirs(artifact_dir: Path) -> None:

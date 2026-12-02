@@ -4,6 +4,7 @@ import type { ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ChatMessage, TextBlock } from "~/api";
+import { shownMessageText } from "~/common/utils/dictationNote.ts";
 import { MarkdownBlock } from "~/components/MarkdownBlock";
 import type { BlockUnion } from "~/pages/workspace/utils/blockGuards.ts";
 import { isTextBlock } from "~/pages/workspace/utils/blockGuards.ts";
@@ -31,7 +32,7 @@ const COPY_FEEDBACK_DURATION_MS = 1500;
 const getMessageText = (message: ChatMessage): string =>
   message.content
     .filter((block: BlockUnion): block is TextBlock => isTextBlock(block))
-    .map((block) => stripHtml(block.text))
+    .map((block) => stripHtml(shownMessageText(block.text)))
     .join("");
 
 type PopoverPosition = {

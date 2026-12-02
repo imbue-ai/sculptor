@@ -44,7 +44,7 @@ const makeStatus = (
   jj: makeInfo({ installed: true, isVersionInRange: true, mode: "MANAGED", version: "0.46.0" }),
   jjReadiness,
   loginShellJj,
-  voiceModels: makeInfo({}),
+  voiceModels: [],
 });
 
 const IDENTITY = { name: "Ada Lovelace", email: "ada@example.com" };

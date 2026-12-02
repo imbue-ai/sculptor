@@ -1,27 +1,31 @@
-// The ASR worker: owns the Moonshine pipeline so inference never blocks the
-// renderer's main thread (which also runs the UI and the VAD's frame
-// processing). The engine keeps its one-at-a-time FIFO on the main side, so at
-// most one transcribe request is ever outstanding.
+// The ASR worker: owns the speech engine's pipeline so inference never blocks
+// the renderer's main thread (which also runs the UI and the VAD's frame
+// processing).
 //
 // Everything renderer-side the worker cannot read itself arrives in the init
-// message: the backend models base URL, the app-origin wasm base, and the
-// session token (getSessionToken() reads renderer state a worker cannot see).
+// message: the engine's model id, the backend models base URL, the app-origin
+// wasm base, and the session token (getSessionToken() reads renderer state a
+// worker cannot see).
 
+import { ENGINE_RUNTIME, maxTokensFor } from "./engines.ts";
 import { withVoiceModelFetchAuth } from "./fetchAuth.ts";
 
 type AsrOutput = { text: string };
-type AsrTranscriber = (audio: Float32Array) => Promise<AsrOutput | Array<AsrOutput>>;
+type AsrTranscriber = (
+  audio: Float32Array,
+  options: { max_new_tokens: number },
+) => Promise<AsrOutput | Array<AsrOutput>>;
 
 export type AsrWorkerInit = {
   type: "init";
+  /** The model transformers.js loads; the backend serves its files under this id. */
+  modelId: string;
+  /** The engine's decoder cap per second of audio, for `maxTokensFor`. */
+  maxTokensPerSecond: number;
   modelsBaseUrl: string;
   wasmBaseUrl: string;
   token: string | null;
   tokenParam: string;
-  /** Chosen on the main thread (only WebGPU when an adapter really exists);
-   *  the worker falls back to wasm/q8 itself if this device fails to load. */
-  device: "webgpu" | "wasm";
-  dtype: "fp32" | "q8";
 };
 
 export type AsrWorkerTranscribe = {
@@ -33,21 +37,51 @@ export type AsrWorkerTranscribe = {
 export type AsrWorkerRequest = AsrWorkerInit | AsrWorkerTranscribe;
 
 export type AsrWorkerResponse =
+  | { type: "progress"; loadedBytes: number; totalBytes: number }
   | { type: "ready" }
   | { type: "init-error"; message: string }
   | { type: "result"; id: number; text: string }
   | { type: "transcribe-error"; id: number; message: string };
 
-const MOONSHINE_MODEL_ID = "onnx-community/moonshine-base-ONNX";
+const SAMPLE_RATE = 16000;
+// The weights are nearly all of a load; the configuration and tokenizer files would only make the total jump
+// about as each one starts.
+const WEIGHTS_FILE_SUFFIX = ".onnx";
 
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : typeof error === "string" ? error : "Unknown error";
 
 let transcriber: AsrTranscriber | null = null;
+let maxTokensPerSecond = 0;
 
-const loadPipeline = async (init: AsrWorkerInit): Promise<void> => {
+type FileProgress = { file?: unknown; loaded?: unknown; total?: unknown; status?: unknown };
+
+/** A progress callback for transformers.js that posts the weights files' summed progress. */
+const createLoadProgressReporter = (post: (response: AsrWorkerResponse) => void): ((info: FileProgress) => void) => {
+  const progressByFile = new Map<string, { loaded: number; total: number }>();
+  return (info: FileProgress): void => {
+    if (info.status !== "progress" || typeof info.file !== "string" || !info.file.endsWith(WEIGHTS_FILE_SUFFIX)) {
+      return;
+    }
+
+    if (typeof info.loaded !== "number" || typeof info.total !== "number") return;
+    progressByFile.set(info.file, { loaded: info.loaded, total: info.total });
+    let loadedBytes = 0;
+    let totalBytes = 0;
+    for (const file of progressByFile.values()) {
+      loadedBytes += file.loaded;
+      totalBytes += file.total;
+    }
+    post({ type: "progress", loadedBytes, totalBytes });
+  };
+};
+
+const loadPipeline = async (init: AsrWorkerInit, post: (response: AsrWorkerResponse) => void): Promise<void> => {
   const transformers = await import("@huggingface/transformers");
   transformers.env.allowLocalModels = false;
+  // The backend keeps the one checked copy of every file. The library's own Cache Storage copy is keyed by URL,
+  // whose host carries the backend's per-launch port, so it would add a copy at every launch.
+  transformers.env.useBrowserCache = false;
   transformers.env.remoteHost = init.modelsBaseUrl;
   // The default wasmPaths points at jsDelivr; serve the wasm from our own origin.
   const wasm = transformers.env.backends.onnx.wasm;
@@ -55,29 +89,26 @@ const loadPipeline = async (init: AsrWorkerInit): Promise<void> => {
     wasm.wasmPaths = init.wasmBaseUrl;
     wasm.numThreads = 1;
   }
-  // The explicit task type argument keeps `pipeline`'s return from widening
-  // into the whole-task union (which TS reports as "too complex to represent").
-  const load = (device: "webgpu" | "wasm", dtype: "fp32" | "q8"): Promise<AsrTranscriber> =>
-    transformers.pipeline<"automatic-speech-recognition">("automatic-speech-recognition", MOONSHINE_MODEL_ID, {
-      dtype,
-      device,
-    });
-  transcriber = await withVoiceModelFetchAuth(
+  maxTokensPerSecond = init.maxTokensPerSecond;
+  const reportProgress = createLoadProgressReporter(post);
+  await withVoiceModelFetchAuth(
     { modelsBase: init.modelsBaseUrl, token: init.token, tokenParam: init.tokenParam },
-    async () => {
-      try {
-        return await load(init.device, init.dtype);
-      } catch {
-        // An adapter can exist yet fail to load the model; wasm/q8 always works.
-        return load("wasm", "q8");
-      }
+    async (): Promise<void> => {
+      // The explicit task type argument keeps `pipeline`'s return from widening
+      // into the whole-task union (which TS reports as "too complex to represent").
+      transcriber = await transformers.pipeline<"automatic-speech-recognition">(
+        "automatic-speech-recognition",
+        init.modelId,
+        { ...ENGINE_RUNTIME, progress_callback: reportProgress },
+      );
     },
   );
 };
 
 const transcribe = async (audio: Float32Array): Promise<string> => {
   if (transcriber === null) return "";
-  const output = await transcriber(audio);
+  const maxNewTokens = maxTokensFor({ maxTokensPerSecond, seconds: audio.length / SAMPLE_RATE });
+  const output = await transcriber(audio, { max_new_tokens: maxNewTokens });
   const result = Array.isArray(output) ? output[0] : output;
   return (result?.text ?? "").trim();
 };
@@ -89,7 +120,7 @@ export const handleWorkerMessage = async (
 ): Promise<void> => {
   if (request.type === "init") {
     try {
-      await loadPipeline(request);
+      await loadPipeline(request, post);
       post({ type: "ready" });
     } catch (error) {
       post({ type: "init-error", message: describeError(error) });

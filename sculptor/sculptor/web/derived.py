@@ -73,6 +73,7 @@ from sculptor.state.messages import Message
 from sculptor.state.messages import ModelCatalog
 from sculptor.state.messages import ResponseBlockAgentMessage
 from sculptor.state.workflow_state import WorkflowTaskState
+from sculptor.utils.dictation_note import without_dictation_notes
 from sculptor.utils.functional import first
 from sculptor.web.data_types import PrApproval  # noqa: F401 — re-exported for existing import sites
 from sculptor.web.data_types import PrComment  # noqa: F401 — re-exported for existing import sites
@@ -663,14 +664,14 @@ class CodingAgentTaskView(TaskView[AgentTaskInputsV2, AgentTaskStateV2]):
     @computed_field
     @property
     def goal(self) -> str:
-        # Get the first ChatInputUserMessage
+        # Get the first ChatInputUserMessage, as the person wrote it: a dictation note is for the model alone.
         goal = first(x.text for x in self._messages if isinstance(x, ChatInputUserMessage))
 
         # NOTE: this is due to a quirk in the task subscription system.
         # goal should *rarely* be None, but it will be None for a single frame when the task is first created.
         if goal is None:
             return ""
-        return goal
+        return without_dictation_notes(goal)
 
     @computed_field
     @property

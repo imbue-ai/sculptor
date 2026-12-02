@@ -49,6 +49,8 @@ export type NewWorkspaceDraft = {
   sourceBranch: string | undefined;
   agentTypeValue: StoredAgentType;
   piSelectionOverride: ModelOption | undefined;
+  /** Whether dictation wrote into the prompt, so the workspace's first message carries the dictation note. */
+  isPromptDictated: boolean;
 };
 
 export const newWorkspaceDraftAtom: PrimitiveAtom<NewWorkspaceDraft | undefined> = atom<NewWorkspaceDraft | undefined>(

@@ -1,4 +1,4 @@
-"""Well-formedness tests for the pinned voice-models bundle (no network)."""
+"""Well-formedness tests for the pinned voice models (no network)."""
 
 import json
 import re
@@ -6,9 +6,26 @@ from pathlib import Path
 from pathlib import PurePosixPath
 
 from sculptor.services.voice_models import VOICE_MODELS_PIN
+from sculptor.services.voice_models import VoiceModelEngineId
 from sculptor.services.voice_models import find_voice_model_file
 
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_VAD = "vad/silero_vad_v5.onnx"
+_BASE = "onnx-community/moonshine-base-ONNX/resolve/main/"
+_TINY = "onnx-community/moonshine-tiny-ONNX/resolve/main/"
+_SHARED = (
+    "config.json",
+    "generation_config.json",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "preprocessor_config.json",
+)
+
+
+def _serve_paths_for(engine_id: VoiceModelEngineId) -> set[str]:
+    files = VOICE_MODELS_PIN.files_for(engine_id)
+    assert files is not None
+    return {file.serve_path for file in files}
 
 
 def test_every_pinned_file_has_https_url_sha256_and_positive_size() -> None:
@@ -31,11 +48,6 @@ def test_serve_paths_are_relative_and_traversal_free() -> None:
         assert "\\" not in file.serve_path, file.serve_path
 
 
-def test_total_size_is_sum_of_pinned_sizes() -> None:
-    assert VOICE_MODELS_PIN.total_size_bytes == sum(file.size_bytes for file in VOICE_MODELS_PIN.files)
-    assert VOICE_MODELS_PIN.total_size_bytes > 0
-
-
 def test_moonshine_urls_are_pinned_to_an_immutable_revision() -> None:
     """Moonshine downloads must target a commit sha, never the movable ``main`` ref."""
     for file in VOICE_MODELS_PIN.files:
@@ -46,20 +58,41 @@ def test_moonshine_urls_are_pinned_to_an_immutable_revision() -> None:
         assert re.fullmatch(r"[0-9a-f]{40}", match.group(1)), file.url
 
 
-def test_bundle_contains_the_expected_serve_paths() -> None:
-    expected = {
-        "onnx-community/moonshine-base-ONNX/resolve/main/config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/generation_config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/tokenizer.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/tokenizer_config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/preprocessor_config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model.onnx",
-        "onnx-community/moonshine-base-ONNX/resolve/main/onnx/decoder_model_merged.onnx",
-        "onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model_quantized.onnx",
-        "onnx-community/moonshine-base-ONNX/resolve/main/onnx/decoder_model_merged_quantized.onnx",
-        "vad/silero_vad_v5.onnx",
+def test_base_loads_the_detector_its_configuration_and_tokenizer_and_its_8_bit_weights() -> None:
+    assert _serve_paths_for("moonshine-base") == {
+        _VAD,
+        *(_BASE + name for name in _SHARED),
+        _BASE + "onnx/encoder_model_quantized.onnx",
+        _BASE + "onnx/decoder_model_merged_quantized.onnx",
     }
-    assert {file.serve_path for file in VOICE_MODELS_PIN.files} == expected
+
+
+def test_tiny_loads_the_detector_and_only_tinys_own_files() -> None:
+    assert _serve_paths_for("moonshine-tiny") == {
+        _VAD,
+        *(_TINY + name for name in _SHARED),
+        _TINY + "onnx/encoder_model_quantized.onnx",
+        _TINY + "onnx/decoder_model_merged_quantized.onnx",
+    }
+
+
+def test_every_engine_runs_from_8_bit_weights_alone() -> None:
+    """Dictation runs on the CPU from 8-bit weights, so every engine's weights files are the quantized ones."""
+    weights = [file.serve_path for file in VOICE_MODELS_PIN.files if file.serve_path.startswith("onnx-community/")]
+    weights = [path for path in weights if path.endswith(".onnx")]
+    assert weights
+    assert all(path.endswith("_quantized.onnx") for path in weights), weights
+
+
+def test_each_moonshine_repo_downloads_from_its_own_repository() -> None:
+    """A serve path names the Hugging Face repo its file is downloaded from."""
+    for file in VOICE_MODELS_PIN.files:
+        if not file.serve_path.startswith("onnx-community/"):
+            continue
+        repo = "/".join(file.serve_path.split("/")[:2])
+        relative_path = file.serve_path.split("/resolve/main/", 1)[1]
+        assert file.url.startswith(f"https://huggingface.co/{repo}/resolve/"), file.url
+        assert file.url.endswith(f"/{relative_path}"), file.url
 
 
 def test_find_voice_model_file_returns_pinned_entry_for_exact_serve_path() -> None:
