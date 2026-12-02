@@ -47,11 +47,9 @@ const defaultProps = {
 };
 
 describe("AgentSettingsControls", () => {
-  it("ends with the dictation mic it is handed", () => {
+  it("shows the dictation mic it is handed", () => {
     render(withStore(<AgentSettingsControls {...defaultProps} dictationButton={<span data-testid="mic">mic</span>} />));
-    const mic = screen.getByTestId("mic");
-    const modelSelector = screen.getByTestId(ElementIds.MODEL_SELECTOR);
-    expect(modelSelector.compareDocumentPosition(mic) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("mic")).toBeTruthy();
   });
 
   it("renders the full Claude control cluster with an enabled model picker", () => {

@@ -109,7 +109,7 @@ const HELD_WORDS_PROBLEM: DictationProblem = {
   canRetry: true,
 };
 
-export const smoothLevel = (inputs: { shown: number; target: number; dtMs: number }): number => {
+const smoothLevel = (inputs: { shown: number; target: number; dtMs: number }): number => {
   const { shown, target, dtMs } = inputs;
   const timeConstant = target > shown ? LEVEL_ATTACK_MS : LEVEL_RELEASE_MS;
   return shown + (target - shown) * (1 - Math.exp(-dtMs / timeConstant));

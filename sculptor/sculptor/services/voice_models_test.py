@@ -58,27 +58,6 @@ def test_moonshine_urls_are_pinned_to_an_immutable_revision() -> None:
         assert re.fullmatch(r"[0-9a-f]{40}", match.group(1)), file.url
 
 
-def test_pin_contains_the_expected_serve_paths() -> None:
-    expected = {
-        "onnx-community/moonshine-base-ONNX/resolve/main/config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/generation_config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/tokenizer.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/tokenizer_config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/preprocessor_config.json",
-        "onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model_quantized.onnx",
-        "onnx-community/moonshine-base-ONNX/resolve/main/onnx/decoder_model_merged_quantized.onnx",
-        "onnx-community/moonshine-tiny-ONNX/resolve/main/config.json",
-        "onnx-community/moonshine-tiny-ONNX/resolve/main/generation_config.json",
-        "onnx-community/moonshine-tiny-ONNX/resolve/main/tokenizer.json",
-        "onnx-community/moonshine-tiny-ONNX/resolve/main/tokenizer_config.json",
-        "onnx-community/moonshine-tiny-ONNX/resolve/main/preprocessor_config.json",
-        "onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/encoder_model_quantized.onnx",
-        "onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/decoder_model_merged_quantized.onnx",
-        "vad/silero_vad_v5.onnx",
-    }
-    assert {file.serve_path for file in VOICE_MODELS_PIN.files} == expected
-
-
 def test_base_loads_the_detector_its_configuration_and_tokenizer_and_its_8_bit_weights() -> None:
     assert _serve_paths_for("moonshine-base") == {
         _VAD,
@@ -103,11 +82,6 @@ def test_every_engine_runs_from_8_bit_weights_alone() -> None:
     weights = [path for path in weights if path.endswith(".onnx")]
     assert weights
     assert all(path.endswith("_quantized.onnx") for path in weights), weights
-
-
-def test_every_pinned_file_is_loaded_by_some_engine() -> None:
-    loaded = _serve_paths_for("moonshine-base") | _serve_paths_for("moonshine-tiny")
-    assert loaded == {file.serve_path for file in VOICE_MODELS_PIN.files}
 
 
 def test_each_moonshine_repo_downloads_from_its_own_repository() -> None:

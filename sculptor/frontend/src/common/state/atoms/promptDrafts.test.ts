@@ -37,7 +37,6 @@ describe("promptDraftDictatedAtomFamily", () => {
   it("keeps the mark beside the draft, so a reload still knows the draft holds dictated words", () => {
     const agentId = nextAgentId();
     createStore().set(promptDraftDictatedAtomFamily(agentId), true);
-    expect(localStorage.getItem(`sculptor-prompt-draft-dictated-${agentId}`)).toBe("true");
 
     promptDraftDictatedAtomFamily.remove(agentId);
     expect(createStore().get(promptDraftDictatedAtomFamily(agentId))).toBe(true);

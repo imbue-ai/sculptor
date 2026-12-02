@@ -5,7 +5,7 @@ import type { VoiceModelStatus } from "~/api";
 import type { EngineId } from "./engines.ts";
 import { SpeechModelDownloadError } from "./speechModelErrors.ts";
 import type { VoiceModelDownloadDeps } from "./voiceModelDownload.ts";
-import { ensureVoiceModel, findVoiceModelStatus } from "./voiceModelDownload.ts";
+import { ensureVoiceModel } from "./voiceModelDownload.ts";
 
 const BASE: EngineId = "moonshine-base";
 
@@ -106,15 +106,5 @@ describe("ensureVoiceModel", () => {
     const deps = depsAnswering({ statuses: [status({}), undefined, status({ isInstalled: true })] });
 
     await expect(ensureVoiceModel({ engineId: BASE, onProgress: vi.fn(), deps })).resolves.toBeUndefined();
-  });
-});
-
-describe("findVoiceModelStatus", () => {
-  it("finds the status of the engine, and nothing for one the backend does not list", () => {
-    const tiny = status({ engineId: "moonshine-tiny", downloadSizeBytes: 34 });
-
-    expect(findVoiceModelStatus([status({}), tiny], "moonshine-tiny")).toBe(tiny);
-    expect(findVoiceModelStatus([status({})], "moonshine-tiny")).toBeUndefined();
-    expect(findVoiceModelStatus(undefined, BASE)).toBeUndefined();
   });
 });

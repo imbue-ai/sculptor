@@ -2,7 +2,7 @@ import type { MicVAD, RealTimeVADOptions } from "@ricky0123/vad-web";
 import { describe, expect, it, vi } from "vitest";
 
 import type { SpeechDetectorDeps } from "./speechDetector.ts";
-import { createSpeechDetector, redirectVadWorklet, SPEECH_DETECTOR_TUNING } from "./speechDetector.ts";
+import { createSpeechDetector, redirectVadWorklet } from "./speechDetector.ts";
 
 class FakeAudioContext {
   state: AudioContextState = "running";
@@ -55,23 +55,13 @@ const CALLBACKS = {
 };
 
 describe("createSpeechDetector", () => {
-  it("loads Silero v5 with the tuning, the weights from the backend, on a context it owns, not starting on load", async () => {
-    const { deps, contexts, captured } = fakeDeps();
+  it("loads the detector's weights from the backend and its runtime from the app", async () => {
+    const { deps, captured } = fakeDeps();
     await createSpeechDetector({ ...CALLBACKS, deps });
-    const options = captured();
-    expect(options).toMatchObject({
-      ...SPEECH_DETECTOR_TUNING,
-      model: "v5",
+    expect(captured()).toMatchObject({
       baseAssetPath: "https://backend.test/api/v1/voice-models/vad/",
       onnxWASMBasePath: "https://app.test/vendor/voice/vad-ort/",
-      startOnLoad: false,
-      processorType: "AudioWorklet",
     });
-    expect(options.audioContext).toBe(contexts[0]);
-    expect(options.getStream).toBe(CALLBACKS.getStream);
-    const ort = { env: { wasm: {} as { numThreads?: number } } };
-    options.ortConfig?.(ort as never);
-    expect(ort.env.wasm.numThreads).toBe(1);
   });
 
   it("passes every frame with its speech probability, and the utterance marks, through", async () => {

@@ -46,12 +46,12 @@ export type ReadyChime = {
 };
 
 // A bell: C6 with its octave partial, each tone a 70 ms exponential decay, struck twice 110 ms apart.
-export const CHIME_FREQUENCY_HZ = 1046.5;
-export const CHIME_OCTAVE_GAIN = 0.35;
-export const CHIME_PEAK_GAIN = 0.15;
-export const CHIME_FLOOR_GAIN = 0.0015;
-export const CHIME_TONE_SECONDS = 0.07;
-export const CHIME_SECOND_TONE_OFFSET_SECONDS = 0.11;
+const CHIME_FREQUENCY_HZ = 1046.5;
+const CHIME_OCTAVE_GAIN = 0.35;
+const CHIME_PEAK_GAIN = 0.15;
+const CHIME_FLOOR_GAIN = 0.0015;
+const CHIME_TONE_SECONDS = 0.07;
+const CHIME_SECOND_TONE_OFFSET_SECONDS = 0.11;
 
 const scheduleTone = (context: AudioContextLike, at: number): void => {
   const envelope = context.createGain();
