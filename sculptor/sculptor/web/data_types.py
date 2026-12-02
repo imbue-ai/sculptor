@@ -926,7 +926,6 @@ class JjBlocker(UpperCaseStrEnum):
     UNSUPPORTED_VERSION = auto()
     UNSUPPORTED_GIT = auto()
     NO_IDENTITY = auto()
-    SHADOWED = auto()
 
 
 class JjIdentity(SerializableModel):
@@ -994,29 +993,22 @@ class JjNoIdentity(SerializableModel):
     suggested_identity: JjIdentity
 
 
-class JjShadowed(SerializableModel):
-    """The user's login shell runs another jj instead of Sculptor's, and that jj is outside the versions Sculptor supports."""
-
-    blocker: Literal[JjBlocker.SHADOWED]
-    path: str
-    # None when ``jj --version`` printed no recognizable version.
-    version: str | None
-
-
 class LoginShellJj(SerializableModel):
     """A jj other than Sculptor's that the user's login shell runs, because its profile puts that jj's directory first on PATH."""
 
     path: str
     # None when ``jj --version`` printed no recognizable version.
     version: str | None
-    is_version_in_range: bool
+    # An older jj may not read what Sculptor's jj writes into the repositories the two share. False when
+    # the version is unrecognizable.
+    is_older_than_sculptors_jj: bool
 
 
 # JJ_AVAILABLE: jj is available to Sculptor exactly when ``blocker`` is None. It is derived
 # on demand and never stored.
 JjReadiness = TypeAliasType(
     "JjReadiness",
-    JjAvailable | JjNotInstalled | JjNotRunnable | JjUnsupportedVersion | JjUnsupportedGit | JjNoIdentity | JjShadowed,
+    JjAvailable | JjNotInstalled | JjNotRunnable | JjUnsupportedVersion | JjUnsupportedGit | JjNoIdentity,
 )
 
 

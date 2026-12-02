@@ -150,6 +150,16 @@ def make_workspace_stale(jj_binary: JjBinary, repo_path: Path, workspace_path: P
     run_jj(jj_binary, ("op", "restore", operation_before_snapshot), cwd=repo_path)
 
 
+def give_repository_a_format_this_jj_does_not_support(repo_path: Path) -> None:
+    """Name an operation store that this jj does not know in the repository's store `type` file.
+
+    jj records each store's format by name in its `type` file and refuses to load a
+    name it does not know, so this is how a newer jj that changes a store's format
+    leaves the repository for this one.
+    """
+    (repo_path / ".jj" / "repo" / "op_store" / "type").write_text("a_newer_op_store")
+
+
 @pytest.fixture(scope="session")
 def jj_binary() -> JjBinary:
     return require_jj_binary(default_jj_binary_candidates())

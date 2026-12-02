@@ -11,6 +11,7 @@ from sculptor.services.dependency_management_service import DependencyManagement
 from sculptor.services.jj_availability import JjUnavailableError
 from sculptor.services.jj_availability import can_jj_read
 from sculptor.services.jj_availability import describe_jj_unavailability
+from sculptor.services.jj_availability import describe_unsupported_repository
 from sculptor.services.jj_availability import prepare_jj_for_git_workspace_launch
 from sculptor.services.jj_availability import prepare_jj_for_launch
 from sculptor.services.jj_availability import require_jj_available
@@ -32,9 +33,9 @@ from sculptor.web.data_types import JjNoIdentity
 from sculptor.web.data_types import JjNotInstalled
 from sculptor.web.data_types import JjNotRunnable
 from sculptor.web.data_types import JjReadiness
-from sculptor.web.data_types import JjShadowed
 from sculptor.web.data_types import JjUnsupportedGit
 from sculptor.web.data_types import JjUnsupportedVersion
+from sculptor.web.data_types import LoginShellJj
 
 _IDENTITY = JjIdentity(name="Jordan Bookmarker", email="jordan@example.com")
 
@@ -79,14 +80,6 @@ _IDENTITY = JjIdentity(name="Jordan Bookmarker", email="jordan@example.com")
             "jj has no author identity: set its user.name and user.email on the Jujutsu settings page",
             id="no-identity",
         ),
-        pytest.param(
-            JjShadowed(blocker=JjBlocker.SHADOWED, path="/home/dev/.cargo/bin/jj", version="0.28.2"),
-            "your login shell runs jj 0.28.2 at /home/dev/.cargo/bin/jj, but Sculptor needs"
-            + f" jj {JJ_PINNED_VERSION} or a newer compatible version, because the repository is shared"
-            + " with the jj you run yourself: upgrade or remove that jj, or stop your shell profile putting its"
-            + " directory first on PATH",
-            id="shadowed",
-        ),
     ],
 )
 def test_an_unavailable_jj_is_described_from_its_readiness_and_refused(
@@ -96,6 +89,45 @@ def test_an_unavailable_jj_is_described_from_its_readiness_and_refused(
     with pytest.raises(JjUnavailableError) as raised:
         require_jj_available(readiness)
     assert str(raised.value) == expected_reason
+
+
+def test_a_repository_a_newer_jj_changed_is_described_with_both_versions_and_both_fixes() -> None:
+    newer_jj = LoginShellJj(path="/opt/homebrew/bin/jj", version="0.50.0", is_older_than_sculptors_jj=False)
+
+    assert describe_unsupported_repository("0.47.1", newer_jj) == (
+        "Sculptor's jj 0.47.1 cannot read this repository, which a newer jj has changed."
+        + " Your login shell runs jj 0.50.0 at /opt/homebrew/bin/jj."
+        + " To fix this, choose Custom on the Jujutsu settings page with that jj,"
+        + " or upgrade Sculptor once a release pins jj 0.50.0 or newer."
+    )
+
+
+@pytest.mark.parametrize(
+    "login_shell_jj",
+    [
+        pytest.param(None, id="no-other-jj"),
+        pytest.param(
+            LoginShellJj(path="/home/dev/.cargo/bin/jj", version="0.28.2", is_older_than_sculptors_jj=True),
+            id="older-jj",
+        ),
+        pytest.param(
+            LoginShellJj(path="/usr/local/bin/jj", version="0.47.1", is_older_than_sculptors_jj=False),
+            id="same-version",
+        ),
+        pytest.param(
+            LoginShellJj(path="/usr/local/bin/jj", version=None, is_older_than_sculptors_jj=False),
+            id="unknown-version",
+        ),
+    ],
+)
+def test_a_repository_a_newer_jj_changed_names_only_sculptors_version_without_a_newer_jj_in_the_login_shell(
+    login_shell_jj: LoginShellJj | None,
+) -> None:
+    assert describe_unsupported_repository("0.47.1", login_shell_jj) == (
+        "Sculptor's jj 0.47.1 cannot read this repository, which a newer jj has changed."
+        + " To fix this, choose Custom on the Jujutsu settings page with the newer jj,"
+        + " or upgrade Sculptor once a release pins a jj that new."
+    )
 
 
 @pytest.mark.parametrize("readiness", BLOCKERS_THAT_LET_JJ_READ)

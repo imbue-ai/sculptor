@@ -10,6 +10,7 @@ import { SCULPTOR_QUERY_KEY_PREFIX } from "~/common/state/queryClient.ts";
 import { getErrorMessage } from "~/common/utils/errors.ts";
 
 import styles from "./JjColocationDialog.module.scss";
+import { OlderTerminalJjWarning } from "./OlderTerminalJjWarning.tsx";
 import { OpenJjSettingsLink } from "./OpenJjSettingsLink.tsx";
 
 // The repository's own blockers. JJ_UNAVAILABLE is worded by the backend,
@@ -132,6 +133,7 @@ const JjColocationDialogBody = ({
         untracked files as added, because jj records them.
       </Text>
       <JjColocationPreflightFindings preflight={preflight} />
+      <OlderTerminalJjWarning size="1" />
       <Flex gap="3" justify="end" className={styles.actions}>
         <Dialog.Close>
           <Button variant="soft" color="gray">

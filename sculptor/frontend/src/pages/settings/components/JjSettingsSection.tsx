@@ -25,6 +25,7 @@ import { useManagedDependency } from "../hooks/useManagedDependency";
 import { JjAvailabilityCallout } from "./JjAvailabilityCallout.tsx";
 import { JjIdentityRow } from "./JjIdentityRow.tsx";
 import { JjPromptSettingRow } from "./JjPromptSettingRow.tsx";
+import { OlderTerminalJjWarning } from "./OlderTerminalJjWarning.tsx";
 import { SettingRow } from "./SettingRow.tsx";
 import { SettingsSectionLayout } from "./SettingsSection.tsx";
 
@@ -188,6 +189,7 @@ export const JjSettingsSection = ({ onSettingChange }: JjSettingsSectionProps): 
             minimumVersion={minimumVersion ?? "—"}
           />
         )}
+        <OlderTerminalJjWarning />
         <Flex>
           <Button
             variant="soft"

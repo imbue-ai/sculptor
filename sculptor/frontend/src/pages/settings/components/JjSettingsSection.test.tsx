@@ -111,10 +111,10 @@ describe("JjSettingsSection", () => {
     expect(screen.getByTestId(ElementIds.JJ_RECHECK_BUTTON)).toBeEnabled();
   });
 
-  it("shows the other jj the login shell runs, which blocks nothing, beside Sculptor's", async () => {
+  it("shows a newer jj the login shell runs beside Sculptor's, without a warning", async () => {
     const withHomebrewJj = makeStatus(
       { blocker: null, identity: IDENTITY },
-      { path: "/opt/homebrew/bin/jj", version: "0.48.0", isVersionInRange: true },
+      { path: "/opt/homebrew/bin/jj", version: "0.48.0", isOlderThanSculptorsJj: false },
     );
     store.set(dependenciesStatusAtom, withHomebrewJj);
     mockGetDependenciesStatus.mockResolvedValue({ data: withHomebrewJj });
@@ -122,7 +122,26 @@ describe("JjSettingsSection", () => {
     await act(async () => {});
 
     expect(screen.getByText("jj in your terminal")).toBeInTheDocument();
+    expect(screen.getByText(/workspace terminals run it, while agents run the jj above/)).toBeInTheDocument();
     expect(screen.getByText("/opt/homebrew/bin/jj (jj 0.48.0)")).toBeInTheDocument();
+    expect(screen.queryByTestId(ElementIds.JJ_OLDER_TERMINAL_JJ_WARNING)).not.toBeInTheDocument();
+  });
+
+  it("warns, naming both versions, when the login shell runs an older jj, and still reports jj available", async () => {
+    const withCargoJj = makeStatus(
+      { blocker: null, identity: IDENTITY },
+      { path: "/home/dev/.cargo/bin/jj", version: "0.28.2", isOlderThanSculptorsJj: true },
+    );
+    store.set(dependenciesStatusAtom, withCargoJj);
+    mockGetDependenciesStatus.mockResolvedValue({ data: withCargoJj });
+    renderSection();
+    await act(async () => {});
+
+    const warning = screen.getByTestId(ElementIds.JJ_OLDER_TERMINAL_JJ_WARNING).textContent ?? "";
+    expect(warning).toContain("/home/dev/.cargo/bin/jj reports jj 0.28.2");
+    expect(warning).toContain("Sculptor runs jj 0.46.0");
+    expect(warning).toContain("0.46.0 or newer");
+    expect(screen.getByTestId(ElementIds.JJ_AVAILABILITY)).toHaveTextContent("jj 0.46.0 is available");
   });
 
   it("shows no terminal jj when the login shell runs Sculptor's", async () => {

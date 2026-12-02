@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from sculptor.foundation.processes.local_process import run_blocking
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.errors import JjWorkingCopyStaleError
 from sculptor.services.workspace_service.vcs.errors import VcsCommandExitError
 from sculptor.services.workspace_service.vcs.jj_cli import JjCli
@@ -35,6 +36,7 @@ from sculptor.testing.jj_repos import JjIsolatedEnv
 from sculptor.testing.jj_repos import JjWorkspace
 from sculptor.testing.jj_repos import add_bare_origin
 from sculptor.testing.jj_repos import colocate_with_jj
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
 
@@ -105,6 +107,15 @@ def _read_config_value(jj_cli: JjCli, repo_dir: Path, key: str) -> str:
 
 def test_is_jj_colocated_is_true_for_a_colocated_repository(jj_cli: JjCli, jj_colocated_repo: JjColocatedRepo) -> None:
     assert is_jj_colocated(jj_cli, jj_colocated_repo.path)
+
+
+def test_is_jj_colocated_raises_rather_than_answer_no_for_a_repository_this_jj_does_not_support(
+    jj_cli: JjCli, jj_colocated_repo: JjColocatedRepo
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    with pytest.raises(JjUnsupportedRepositoryError):
+        is_jj_colocated(jj_cli, jj_colocated_repo.path)
 
 
 def test_is_jj_colocated_compares_resolved_paths(

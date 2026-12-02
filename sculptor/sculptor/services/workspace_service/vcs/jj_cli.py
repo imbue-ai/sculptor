@@ -19,6 +19,7 @@ from sculptor.foundation.concurrency_group import ConcurrencyGroup
 from sculptor.foundation.subprocess_utils import ProcessSetupError
 from sculptor.interfaces.environments.agent_execution_environment import Dependency
 from sculptor.services.workspace_service.vcs.data_types import VcsCommandResult
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.errors import JjWorkingCopyStaleError
 from sculptor.services.workspace_service.vcs.errors import VcsBinaryNotFoundError
 from sculptor.services.workspace_service.vcs.errors import VcsCommandError
@@ -31,6 +32,8 @@ from sculptor.services.workspace_service.vcs.runner_support import build_command
 from sculptor.services.workspace_service.vcs.runner_support import read_no_env_overrides
 
 _STALE_WORKING_COPY_MESSAGE = "The working copy is stale"
+# What jj prints, above a line naming the store, when a store's `type` file names a format it does not know.
+_UNSUPPORTED_REPOSITORY_MESSAGE = "This version of the jj binary doesn't support this type of repo"
 _REFUSED_SNAPSHOT_HEADER = "Warning: Refused to snapshot some files:"
 # `  <path>: 4.9KiB (5000 bytes); the maximum size allowed is ...`. The path may itself
 # contain ": ", so it ends at the first ": " followed by a size in bytes.
@@ -72,8 +75,9 @@ class JjCli:
 
         With `is_checked`, a non-zero exit raises `VcsCommandExitError`; without it,
         the result is returned whatever its exit code. A stale working copy raises
-        `JjWorkingCopyStaleError` either way. `config_overrides` become `--config`
-        options for this command only.
+        `JjWorkingCopyStaleError` either way, and a repository in a format this jj
+        does not support raises `JjUnsupportedRepositoryError`. `config_overrides`
+        become `--config` options for this command only.
         """
         global_options = ["-R", str(repo_dir), *_snapshot_options(snapshot), *_config_options(config_overrides)]
         return self._run([*global_options, *arguments], repo_dir, is_checked, timeout, extra_env)
@@ -129,6 +133,14 @@ class JjCli:
         if result.returncode != 0 and _STALE_WORKING_COPY_MESSAGE in result.stderr:
             raise JjWorkingCopyStaleError(
                 f"Working copy in {cwd} is stale: {command}\nstderr: {result.stderr}",
+                command=command,
+                returncode=result.returncode,
+                stdout=result.stdout,
+                stderr=result.stderr,
+            )
+        if result.returncode != 0 and _UNSUPPORTED_REPOSITORY_MESSAGE in result.stderr:
+            raise JjUnsupportedRepositoryError(
+                f"jj does not support the format of the repository in {cwd}: {command}\nstderr: {result.stderr}",
                 command=command,
                 returncode=result.returncode,
                 stdout=result.stdout,

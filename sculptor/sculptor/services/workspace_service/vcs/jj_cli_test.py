@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from sculptor.foundation.concurrency_group import ConcurrencyGroup
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.errors import JjWorkingCopyStaleError
 from sculptor.services.workspace_service.vcs.errors import VcsBinaryNotFoundError
 from sculptor.services.workspace_service.vcs.errors import VcsCommandExitError
@@ -13,6 +14,7 @@ from sculptor.services.workspace_service.vcs.jj_cli import parse_refused_snapsho
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjWorkspace
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
 
@@ -152,6 +154,20 @@ def test_a_stale_working_copy_raises_even_when_unchecked_and_reads_ignoring_it_s
 
     assert isinstance(error_info.value, VcsCommandExitError)
     assert ignoring.stdout.strip() != ""
+
+
+def test_a_repository_in_a_format_this_jj_does_not_support_raises_even_when_unchecked(
+    jj_cli: JjCli, jj_colocated_repo: JjColocatedRepo
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    with pytest.raises(JjUnsupportedRepositoryError) as error_info:
+        jj_cli.run(
+            ["git", "root"], jj_colocated_repo.path, snapshot=JjSnapshotPolicy.IGNORE_WORKING_COPY, is_checked=False
+        )
+
+    assert isinstance(error_info.value, VcsCommandExitError)
+    assert "Unsupported operation backend type 'a_newer_op_store'" in error_info.value.stderr
 
 
 def test_parse_refused_snapshot_files_reads_jj_warning_into_path_and_message() -> None:

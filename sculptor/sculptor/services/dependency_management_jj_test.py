@@ -47,7 +47,6 @@ from sculptor.web.data_types import JjIdentity
 from sculptor.web.data_types import JjNoIdentity
 from sculptor.web.data_types import JjNotInstalled
 from sculptor.web.data_types import JjNotRunnable
-from sculptor.web.data_types import JjShadowed
 from sculptor.web.data_types import JjUnsupportedGit
 from sculptor.web.data_types import JjUnsupportedVersion
 from sculptor.web.data_types import LoginShellJj
@@ -432,7 +431,7 @@ def _make_login_profile_put_first(
     return runs_log
 
 
-def test_jj_is_unavailable_while_the_login_shell_runs_an_older_jj_instead_of_sculptors(
+def test_jj_stays_available_while_the_login_shell_runs_an_older_jj_than_sculptors_and_the_status_marks_it_older(
     jj_test_home: _JjTestHome,
     jj_binary: JjBinary,
     jj_isolated_env: JjIsolatedEnv,
@@ -447,11 +446,13 @@ def test_jj_is_unavailable_while_the_login_shell_runs_an_older_jj_instead_of_scu
 
     status = jj_service.get_status()
 
-    assert status.login_shell_jj == LoginShellJj(path=str(cargo_jj), version="0.28.2", is_version_in_range=False)
-    assert status.jj_readiness == JjShadowed(blocker=JjBlocker.SHADOWED, path=str(cargo_jj), version="0.28.2")
+    assert status.login_shell_jj == LoginShellJj(path=str(cargo_jj), version="0.28.2", is_older_than_sculptors_jj=True)
+    assert status.jj_readiness == JjAvailable(
+        blocker=None, identity=JjIdentity(name=JJ_TEST_USER_NAME, email=JJ_TEST_USER_EMAIL)
+    )
 
 
-def test_a_supported_jj_the_login_shell_runs_instead_of_sculptors_is_reported_without_blocking_jj(
+def test_a_newer_jj_the_login_shell_runs_instead_of_sculptors_is_reported_without_being_marked_older(
     jj_test_home: _JjTestHome,
     jj_binary: JjBinary,
     jj_isolated_env: JjIsolatedEnv,
@@ -466,7 +467,9 @@ def test_a_supported_jj_the_login_shell_runs_instead_of_sculptors_is_reported_wi
 
     status = jj_service.get_status()
 
-    assert status.login_shell_jj == LoginShellJj(path=str(homebrew_jj), version="0.99.0", is_version_in_range=True)
+    assert status.login_shell_jj == LoginShellJj(
+        path=str(homebrew_jj), version="0.99.0", is_older_than_sculptors_jj=False
+    )
     assert status.jj_readiness == JjAvailable(
         blocker=None, identity=JjIdentity(name=JJ_TEST_USER_NAME, email=JJ_TEST_USER_EMAIL)
     )
@@ -513,7 +516,7 @@ def test_the_login_shell_is_asked_with_the_term_a_workspace_terminal_gives_it(
 
     status = jj_service.get_status()
 
-    assert status.jj_readiness == JjShadowed(blocker=JjBlocker.SHADOWED, path=str(cargo_jj), version="0.28.2")
+    assert status.login_shell_jj == LoginShellJj(path=str(cargo_jj), version="0.28.2", is_older_than_sculptors_jj=True)
 
 
 def test_the_login_shell_is_first_asked_once_jj_is_otherwise_ready(
@@ -539,12 +542,12 @@ def test_the_login_shell_is_first_asked_once_jj_is_otherwise_ready(
 
     assert isinstance(status_without_an_identity.jj_readiness, JjNoIdentity)
     assert has_asked_the_shell_without_an_identity is False
-    assert status_with_an_identity.jj_readiness == JjShadowed(
-        blocker=JjBlocker.SHADOWED, path=str(cargo_jj), version="0.28.2"
+    assert status_with_an_identity.login_shell_jj == LoginShellJj(
+        path=str(cargo_jj), version="0.28.2", is_older_than_sculptors_jj=True
     )
 
 
-def test_a_gate_reads_the_login_shell_jj_of_the_last_computed_status_without_starting_a_shell(
+def test_a_gate_is_not_blocked_by_an_older_login_shell_jj_and_starts_no_shell(
     jj_test_home: _JjTestHome,
     jj_binary: JjBinary,
     jj_isolated_env: JjIsolatedEnv,
@@ -562,7 +565,7 @@ def test_a_gate_reads_the_login_shell_jj_of_the_last_computed_status_without_sta
     readiness_after_the_status = jj_service.probe_jj_readiness()
 
     assert isinstance(readiness_before_any_status, JjAvailable)
-    assert readiness_after_the_status == JjShadowed(blocker=JjBlocker.SHADOWED, path=str(cargo_jj), version="0.28.2")
+    assert isinstance(readiness_after_the_status, JjAvailable)
     assert profile_runs_log.read_text().splitlines() == ["ran"]
 
 

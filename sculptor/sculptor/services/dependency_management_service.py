@@ -68,7 +68,6 @@ from sculptor.web.data_types import JjNoIdentity
 from sculptor.web.data_types import JjNotInstalled
 from sculptor.web.data_types import JjNotRunnable
 from sculptor.web.data_types import JjReadiness
-from sculptor.web.data_types import JjShadowed
 from sculptor.web.data_types import JjUnsupportedGit
 from sculptor.web.data_types import JjUnsupportedVersion
 from sculptor.web.data_types import LoginShellJj
@@ -92,9 +91,10 @@ class DependencyCheckResult(FrozenModel):
 
 
 class _LoginShellAnswer(FrozenModel):
-    """Which other jj the user's login shell ran, when last asked with `sculptor_jj` first on PATH."""
+    """Which other jj the user's login shell ran, when last asked with `sculptor_jj`, at `sculptor_jj_version`, first on PATH."""
 
     sculptor_jj: str
+    sculptor_jj_version: str
     login_shell_jj: LoginShellJj | None
 
 
@@ -530,6 +530,14 @@ def _version_from_dir_name(name: str) -> Version:
     return Version(name[len(_VERSION_DIR_PREFIX) :])
 
 
+def is_older_version(version: str, other_version: str) -> bool:
+    """Whether `version` is older than `other_version`; False when either does not parse."""
+    try:
+        return Version(version) < Version(other_version)
+    except InvalidVersion:
+        return False
+
+
 # Regex for the sign-in URL the CLI prints to stdout/stderr.
 _AUTH_URL_RE = re.compile(r"(https://\S+)")
 # Regex for the device-flow one-time code `gh auth login --web` prints, e.g.
@@ -614,16 +622,6 @@ def _await_gh_device_code(process: RunningProcess) -> tuple[str | None, str | No
         if time.monotonic() >= deadline:
             return None, None
         time.sleep(0.2)
-
-
-def _with_login_shell_jj(readiness: JjReadiness, login_shell_jj: LoginShellJj | None) -> JjReadiness:
-    """`readiness`, unless jj is otherwise ready and the user's login shell runs an unsupported jj instead of Sculptor's.
-
-    A supported jj the shell runs instead is only reported, in the status's `login_shell_jj`.
-    """
-    if not isinstance(readiness, JjAvailable) or login_shell_jj is None or login_shell_jj.is_version_in_range:
-        return readiness
-    return JjShadowed(blocker=JjBlocker.SHADOWED, path=login_shell_jj.path, version=login_shell_jj.version)
 
 
 class DependencyManagementService(Service):
@@ -1320,8 +1318,8 @@ class DependencyManagementService(Service):
 
         jj_readiness = self._jj_readiness_from_check(jj_check)
         login_shell_jj = (
-            self._read_login_shell_jj(jj_check.path)
-            if isinstance(jj_readiness, JjAvailable) and jj_check.path is not None
+            self._read_login_shell_jj(jj_check.path, jj_check.version)
+            if isinstance(jj_readiness, JjAvailable) and jj_check.path is not None and jj_check.version is not None
             else None
         )
 
@@ -1335,7 +1333,7 @@ class DependencyManagementService(Service):
             jj=self._build_optional_tool_info(
                 Dependency.JJ, JJ_VERSION_RANGE, jj_check, config, progress_by_tool, error_by_tool
             ),
-            jj_readiness=_with_login_shell_jj(jj_readiness, login_shell_jj),
+            jj_readiness=jj_readiness,
             login_shell_jj=login_shell_jj,
             voice_models=self._get_voice_models_installer().build_info(),
         )
@@ -1387,16 +1385,12 @@ class DependencyManagementService(Service):
     def probe_jj_readiness(self) -> JjReadiness:
         """JJ_AVAILABLE as jj reports it now, for a gate about to let jj act on the user's repository.
 
-        Which jj the user's login shell runs comes from the last computed status,
-        since asking the shell runs their whole profile. A readiness other than
-        that status's requests a refresh, so every observer learns of it too.
+        A readiness other than the last computed status's requests a refresh, so
+        every observer learns of it too.
         """
         readiness = self._jj_readiness_from_check(self.check_installed(Dependency.JJ))
         status = self._status
-        if status is None:
-            return readiness
-        readiness = _with_login_shell_jj(readiness, status.login_shell_jj)
-        if status.jj_readiness != readiness:
+        if status is not None and status.jj_readiness != readiness:
             self._status_refresh_requested.set()
         return readiness
 
@@ -1424,15 +1418,19 @@ class DependencyManagementService(Service):
             ),
         )
 
-    def _read_login_shell_jj(self, sculptor_jj: str) -> LoginShellJj | None:
-        """The login shell's last answer for `sculptor_jj`, asking the shell when there is none."""
+    def _read_login_shell_jj(self, sculptor_jj: str, sculptor_jj_version: str) -> LoginShellJj | None:
+        """The login shell's last answer for `sculptor_jj` at `sculptor_jj_version`, asking the shell when there is none."""
         answer = self._login_shell_answer
-        if answer is None or answer.sculptor_jj != sculptor_jj:
-            answer = _LoginShellAnswer(sculptor_jj=sculptor_jj, login_shell_jj=self._find_login_shell_jj(sculptor_jj))
+        if answer is None or (answer.sculptor_jj, answer.sculptor_jj_version) != (sculptor_jj, sculptor_jj_version):
+            answer = _LoginShellAnswer(
+                sculptor_jj=sculptor_jj,
+                sculptor_jj_version=sculptor_jj_version,
+                login_shell_jj=self._find_login_shell_jj(sculptor_jj, sculptor_jj_version),
+            )
             self._login_shell_answer = answer
         return answer.login_shell_jj
 
-    def _find_login_shell_jj(self, sculptor_jj: str) -> LoginShellJj | None:
+    def _find_login_shell_jj(self, sculptor_jj: str, sculptor_jj_version: str) -> LoginShellJj | None:
         """The other jj an interactive login shell of the user's runs with `sculptor_jj` first on PATH, as a workspace terminal does.
 
         None when the shell runs `sculptor_jj`, finds no jj, or cannot be read.
@@ -1488,7 +1486,7 @@ class DependencyManagementService(Service):
         return LoginShellJj(
             path=found,
             version=version,
-            is_version_in_range=version is not None and self.is_version_in_range(version, Dependency.JJ),
+            is_older_than_sculptors_jj=version is not None and is_older_version(version, sculptor_jj_version),
         )
 
     def _find_unsupported_git_jj_runs(self, jj_binary: str) -> JjUnsupportedGit | None:

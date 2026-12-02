@@ -62,9 +62,20 @@ page also checks each time you open it.
   Sculptor's.
 
 Sculptor can use jj only when it is installed, runs, is a supported version,
-finds a git it accepts, and has an author identity, and when any other jj your
-login shell runs is a supported version too. [When jj becomes
+finds a git it accepts, and has an author identity. [When jj becomes
 unavailable](#when-jj-becomes-unavailable) lists what to do about each.
+
+When the jj in your terminal is older than Sculptor's, the page warns, and so
+does the colocation dialog before you colocate a repository. The warning names
+that jj's path and version and the version Sculptor runs. An older jj may not
+read what Sculptor's jj writes into a repository, so upgrade it to keep using it
+there. The warning blocks nothing.
+
+A newer jj can change a repository so that Sculptor's jj can't read it. The
+repository's jj switches and the colocation dialog then say "Sculptor's jj …
+cannot read this repository, which a newer jj has changed", and name the newer jj
+your login shell runs when there is one. Switch **Binary Source** to **Custom**
+with the newer jj, or upgrade Sculptor once a release pins a jj that new.
 
 ---
 
@@ -302,18 +313,13 @@ same problem as its callout. The reasons, and what to do:
   fetch and push: the `git.executable-path` in your jj config, or else the first
   `git` on `PATH`. Install a newer git there, or point `git.executable-path` at
   one.
-- **"your login shell runs jj … at …, but Sculptor needs jj 0.47.1 or a newer
-  compatible version, because the repository is shared with the jj you run
-  yourself: upgrade or remove that jj, or stop your shell profile putting its
-  directory first on PATH".** Your colocated repository is also read by the jj
-  in your own terminal, so that jj must be a supported version too. Upgrade or
-  uninstall it, or change your shell profile so it no longer comes first on
-  `PATH`. An agent that finds an older jj first on its own `PATH` is told to stop
-  using jj and tell you which jj it found, rather than install one or change
-  `PATH` itself.
 - **"jj has no author identity: set its user.name and user.email on the
   Jujutsu settings page".** Fill in **Author identity** and click **Save
   identity**.
+
+An agent that finds an older jj first on its own `PATH` is told to stop using
+jj and tell you which jj it found, rather than install one or change `PATH`
+itself.
 
 Existing jj workspaces keep their files, but no agent starts in them, and the
 setup command doesn't run, until jj is usable again. An agent that can't start

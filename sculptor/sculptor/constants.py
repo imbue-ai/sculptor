@@ -441,6 +441,7 @@ class ElementIDs(StrEnum):
     # Jujutsu settings
     SETTINGS_NAV_JJ = "SETTINGS_NAV_JJ"
     JJ_AVAILABILITY = "jj-availability"
+    JJ_OLDER_TERMINAL_JJ_WARNING = "jj-older-terminal-jj-warning"
     JJ_RECHECK_BUTTON = "jj-recheck-button"
     JJ_MODE_SELECTOR = "jj-mode-selector"
     JJ_MODE_OPTION_MANAGED = "jj-mode-option-managed"

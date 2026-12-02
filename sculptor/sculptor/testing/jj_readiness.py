@@ -8,7 +8,6 @@ from sculptor.web.data_types import JjIdentity
 from sculptor.web.data_types import JjNoIdentity
 from sculptor.web.data_types import JjNotInstalled
 from sculptor.web.data_types import JjNotRunnable
-from sculptor.web.data_types import JjShadowed
 from sculptor.web.data_types import JjUnsupportedGit
 from sculptor.web.data_types import JjUnsupportedVersion
 
@@ -16,9 +15,6 @@ BLOCKERS_THAT_LET_JJ_READ = (
     pytest.param(
         JjNoIdentity(blocker=JjBlocker.NO_IDENTITY, suggested_identity=JjIdentity(name="", email="")),
         id="no-identity",
-    ),
-    pytest.param(
-        JjShadowed(blocker=JjBlocker.SHADOWED, path="/home/dev/.cargo/bin/jj", version="0.28.2"), id="shadowed"
     ),
     pytest.param(
         JjUnsupportedGit(

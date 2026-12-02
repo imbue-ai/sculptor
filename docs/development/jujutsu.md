@@ -629,6 +629,19 @@ environment (a structured `JjUnavailableError` shown in the agent panel).
 Existing jj workspaces get a banner when it turns false; nothing destructive
 happens.
 
+**The user's own jj** (decision 20) is not part of JJ_AVAILABLE. That is the jj
+the user's login profile puts first on PATH, in their own terminal or in a
+workspace terminal. When it is older than Sculptor's, the Jujutsu page warns,
+and so does the colocation dialog before colocating. The warning names that jj's path and
+version and the version Sculptor runs, and blocks nothing. A newer jj can leave a
+repository in a format Sculptor's jj does not support. jj then says "This
+version of the jj binary doesn't support this type of repo", and the runner
+raises `JjUnsupportedRepositoryError` whether or not the command was checked, so
+no caller reads the failure as an answer (`is_jj_colocated` would otherwise say
+"not colocated"). The repository jj routes answer it with an error that names
+Sculptor's version and, when the login shell runs a newer jj, that jj's path and
+version, and offers Custom with the newer jj or a Sculptor release that pins it.
+
 **Identity** (decision 8). When jj has no identity, the Jujutsu settings page shows
 a form prefilled from `git config --global user.name` and `user.email`;
 submitting runs `jj config set --user` for both and pushes fresh status.
@@ -1042,10 +1055,11 @@ Where the code differs from sections D1 to D12, and why:
   so a git launch never changes which jj a running jj-workspace process finds.
 - **A login profile can reorder PATH after Sculptor sets it (D6).** macOS
   `path_helper` moves `/etc/paths.d` entries (Homebrew) to the front, and a
-  cargo profile prepends `~/.cargo/bin`. A newer jj winning is harmless; one
-  below the pin is not, because it cannot read the repository. The setup
-  command and terminal agents re-apply the VCS PATH prefixes after the
-  profile has run; what every launch form runs is listed below.
+  cargo profile prepends `~/.cargo/bin`. The setup command and terminal
+  agents re-apply the VCS PATH prefixes after the profile has run. A
+  workspace terminal does not: it is the user's own shell, so a jj its
+  profile puts first is the user's own, and an older one gets the warning
+  (D7). What every launch form runs is listed below.
 - **Readiness is checked before every jj launch and on the write routes
   (D3, D7).** Environment create and resume, setup re-run and update-stale
   all call `require_jj_available` and answer with one shared sentence
@@ -1059,8 +1073,9 @@ Where the code differs from sections D1 to D12, and why:
   through `_refusals_as_http_errors()`: 412 when jj is unavailable, and 409
   when the repository is not colocated, the pre-flight finds a blocker, a
   colocation is already running, or jj cannot read the repository, which
-  answers "Cannot read the repository: <error>". So turning the switch on
-  can also answer 412, and colocating can answer 409 for a blocker.
+  answers "Cannot read the repository: <error>", or, for a format Sculptor's
+  jj does not support, the error that names its version (D7). So turning the
+  switch on can also answer 412, and colocating can answer 409 for a blocker.
 - **The poller's revset is per workspace, not `& mutable()` (D4).** It
   reads `(::W ~ ::T) | W` for each workspace, flagging each revision with the
   targets it reaches; this is the same stack `read_identity` uses
@@ -1113,39 +1128,36 @@ Where the code differs from sections D1 to D12, and why:
   resolving `sculptor <path>`) calls `probe_jj_readiness()`, which always
   runs jj, so a stale "available" cannot let a write through.
 - **Decision 20 is not built yet (2026-11-23).** As built:
-  - An out-of-range jj in the user's login shell is the `SHADOWED` blocker
-    described below.
-  - Nothing recognises a repository that a newer jj of the user's has left
-    unreadable to Sculptor's jj.
+  - Only the repository jj routes word a repository that a newer jj changed
+    as decision 20 asks. Elsewhere, as when an agent starts in a jj workspace,
+    jj's own message is shown.
 
-  Each is to be brought in line with decision 20.
-- **Readiness has seven outcomes, not five (D7).** Beyond not installed, not
-  runnable, unsupported version and no identity: `SHADOWED`, when the jj the
-  user's login shell runs is out of range, because the repository is shared
-  with it and a jj that old cannot read what Sculptor's writes; and
-  `UNSUPPORTED_GIT`, when the git jj would run for fetch and push is older
-  than jj accepts. `SHADOWED` is reported only when every other check
-  passes. The login-shell probe runs the user's whole profile, so it runs at
-  the first status, on a re-check and when Sculptor's jj moves, never on the
-  timer; the shell writes its PATH to a file, because a profile can print to
-  stdout. An in-range jj in the login shell is recorded and shown on the
-  Jujutsu page, and blocks nothing. The git check uses the PATH agents get;
-  the setup command and workspace terminals run the login profile, which can
-  put another git first.
+  It is to be brought in line with decision 20.
+- **Readiness has six outcomes, not five (D7).** Beyond not installed, not
+  runnable, unsupported version and no identity: `UNSUPPORTED_GIT`, when the
+  git jj would run for fetch and push is older than jj accepts. The git check
+  uses the PATH agents get; the setup command and workspace terminals run the
+  login profile, which can put another git first.
+- **The login-shell probe (D7).** It asks which jj the user's login shell runs
+  only while jj is otherwise available. It runs the user's whole profile, so
+  it runs at the first status, on a re-check and when Sculptor's jj moves,
+  never on the timer; the shell writes its PATH to a file, because a profile
+  can print to stdout. A jj there other than Sculptor's is shown on the
+  Jujutsu page, and the warning for an older one blocks nothing.
 - **Which jj each launch form runs (D6), observed, not assumed.** Claude and
   pi chat agents run Sculptor's jj whatever the login profile does (Claude's
   shell snapshot restores its own PATH; pi runs `bash -c` with no startup
   file). The setup command and terminal agents re-apply the VCS PATH prefixes
   after the profile has run. A workspace terminal the user opens runs
-  whatever the profile puts first; that is what `SHADOWED` reports. Extra
+  whatever the profile puts first, which is the user's own jj (D7). Extra
   terminal tabs opened after an agent has started pass no gate: they reuse the
   `jj-bin` link made at that start.
 - **The poller rests only when jj cannot read (D4).** One rule in
   `services/jj_availability.py`, `can_jj_read`, says whether Sculptor's jj
-  can still read a repository; a missing identity, a shadowed jj and an old
-  git do not stop reading, so workspace state keeps refreshing under those.
-  The poller runs no readiness check itself: it reads the readiness the
-  dependency service last published.
+  can still read a repository; a missing identity and an old git do not stop
+  reading, so workspace state keeps refreshing under those. The poller runs no
+  readiness check itself: it reads the readiness the dependency service last
+  published.
 - **Revisions are served while the working copy is stale (D3).** The history
   read falls back to the revisions as last recorded, without snapshotting, so
   the panel still lists them under the banner.
@@ -1277,6 +1289,21 @@ Workspace lifecycle:
 - `present("<workspace>"@)` tolerates a missing workspace in a revset, the
   trunk commit behind `main@origin` is immutable, and `JJ_EDITOR=false` makes
   an editor-invoking command fail at once.
+
+A repository a newer jj changed (probed on 2026-11-30, decision 20):
+
+- No jj newer than 0.47.1 had been released, so no real repository of that kind
+  existed to test. jj's changelog records an older jj failing on what a newer one
+  wrote only in 0.7, 0.9 and 0.11. Later format changes, such as the index in
+  0.33 and remote bookmarks in 0.34, were written in both formats.
+- jj names each store's format in a `type` file: `.jj/repo/{store,op_store,
+  op_heads,index,submodule_store,workspace_store}/type` and
+  `.jj/working_copy/type`. For a name it does not know, 0.47.1 exits 255 with
+  `Internal error: This version of the jj binary doesn't support this type of
+  repo` and `Caused by: Unsupported <store> backend type '<name>'`. It does so
+  on every command that loads the repository, with `--ignore-working-copy` or
+  without; `jj config get` and `jj --version` still work. This is the only
+  failure Sculptor recognises as a newer jj's.
 
 ## Process
 
