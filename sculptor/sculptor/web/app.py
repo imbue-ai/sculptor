@@ -156,7 +156,6 @@ from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.user_config.user_config import get_user_config_instance_if_set
 from sculptor.services.user_config.user_config import merge_config
 from sculptor.services.user_config.user_config import replace_config
-from sculptor.services.voice_models import VOICE_MODELS_TOOL_NAME
 from sculptor.services.voice_models import find_voice_model_file
 from sculptor.services.workspace_service.api import FileNotFoundAtRefError
 from sculptor.services.workspace_service.api import WorkspaceBaseNotFoundError
@@ -256,6 +255,7 @@ from sculptor.web.data_types import HealthCheckResponse
 from sculptor.web.data_types import InitializeGitRepoRequest
 from sculptor.web.data_types import InstallExtensionRequest
 from sculptor.web.data_types import InstallExtensionResponse
+from sculptor.web.data_types import InstallVoiceModelRequest
 from sculptor.web.data_types import JjIdentity
 from sculptor.web.data_types import ListTerminalAgentRegistrationsResponse
 from sculptor.web.data_types import ListWorkspacesResponse
@@ -3366,18 +3366,30 @@ def install_dependency(
     tool: str = "CLAUDE",
     user_session: UserSession = Depends(get_user_session),
 ) -> InstallResult:
-    """Trigger installation of a managed dependency binary or artifact bundle."""
+    """Trigger installation of a managed dependency binary."""
     services = get_services_from_request_or_websocket(request)
-    # The voice-models bundle is a managed artifact, not a ``Dependency`` (it is
-    # never provisioned into agent environments), so it dispatches by name.
-    if tool == VOICE_MODELS_TOOL_NAME:
-        return services.dependency_management_service.install_voice_models()
     try:
         dependency = Dependency(tool)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Unknown tool: {tool}") from e
 
     return services.dependency_management_service.install_managed(dependency)
+
+
+@router.post("/api/v1/dependencies/voice-models/install")
+def install_voice_model(
+    body: InstallVoiceModelRequest,
+    request: Request,
+    user_session: UserSession = Depends(get_user_session),
+) -> InstallResult:
+    """Trigger the download of one engine's voice model.
+
+    Voice models are a managed artifact, not a ``Dependency`` (they are never
+    provisioned into agent environments), and a page downloads only the engine
+    it dictates with, so they have an install of their own.
+    """
+    services = get_services_from_request_or_websocket(request)
+    return services.dependency_management_service.install_voice_model(body.engine_id)
 
 
 @router.post("/api/v1/dependencies/jj/identity")

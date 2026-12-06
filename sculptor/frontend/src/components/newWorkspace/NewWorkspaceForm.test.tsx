@@ -9,6 +9,7 @@ import { ElementIds, getActiveProjects, WorkspaceInitializationStrategy } from "
 import { dependenciesStatusAtom } from "~/common/state/atoms/dependenciesStatus.ts";
 import { projectJjStateAtomFamily } from "~/common/state/atoms/projectJjState.ts";
 import { projectAtomFamily, updateProjectsAtom } from "~/common/state/atoms/projects.ts";
+import { DICTATION_NOTE } from "~/common/utils/dictationNote.ts";
 import { renderWithProviders } from "~/common/utils/renderWithProviders.tsx";
 import { SettingsSection } from "~/pages/settings/sections.ts";
 
@@ -791,6 +792,57 @@ describe("NewWorkspaceForm", () => {
     expect(screen.getByTestId(ElementIds.NEW_WORKSPACE_PROMPT_TEXTAREA)).toHaveValue("");
   });
 
+  it("creates a workspace from a dictated prompt with the dictation note after the words", async () => {
+    const store = createStore();
+    store.set(updateProjectsAtom, [{ objectId: "p1", name: "Repo One" } as Project]);
+    store.set(newWorkspaceDraftAtom, {
+      projectId: "p1",
+      title: "",
+      prompt: "Fix the login test",
+      branchNameOverride: null,
+      mode: WorkspaceInitializationStrategy.WORKTREE,
+      sourceBranch: undefined,
+      agentTypeValue: "claude",
+      piSelectionOverride: undefined,
+      isPromptDictated: true,
+    });
+    renderWithProviders(<NewWorkspaceForm onCreated={vi.fn()} onDismiss={vi.fn()} />, { store });
+
+    await clickCreate();
+
+    await waitFor(() =>
+      expect(mockCreateWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: `Fix the login test\n\n${DICTATION_NOTE}` }),
+      ),
+    );
+  });
+
+  it("drops the dictated mark once the prompt is emptied, so what is typed next goes as it is", async () => {
+    const store = createStore();
+    store.set(updateProjectsAtom, [{ objectId: "p1", name: "Repo One" } as Project]);
+    store.set(newWorkspaceDraftAtom, {
+      projectId: "p1",
+      title: "",
+      prompt: "dictated words",
+      branchNameOverride: null,
+      mode: WorkspaceInitializationStrategy.WORKTREE,
+      sourceBranch: undefined,
+      agentTypeValue: "claude",
+      piSelectionOverride: undefined,
+      isPromptDictated: true,
+    });
+    renderWithProviders(<NewWorkspaceForm onCreated={vi.fn()} onDismiss={vi.fn()} />, { store });
+    const textarea = screen.getByTestId(ElementIds.NEW_WORKSPACE_PROMPT_TEXTAREA);
+    fireEvent.change(textarea, { target: { value: "" } });
+    fireEvent.change(textarea, { target: { value: "typed words" } });
+
+    await clickCreate();
+
+    await waitFor(() =>
+      expect(mockCreateWorkspace).toHaveBeenCalledWith(expect.objectContaining({ prompt: "typed words" })),
+    );
+  });
+
   it("lets an explicit open seed beat a stashed draft", () => {
     const store = createStore();
     store.set(updateProjectsAtom, [{ objectId: "p1", name: "Repo One" } as Project]);
@@ -803,6 +855,7 @@ describe("NewWorkspaceForm", () => {
       sourceBranch: undefined,
       agentTypeValue: "claude",
       piSelectionOverride: undefined,
+      isPromptDictated: false,
     });
     renderWithProviders(
       <NewWorkspaceForm

@@ -34,7 +34,7 @@ const GH_READY: DependenciesStatus = {
   gh: makeInfo({ installed: true, isAuthenticated: true }),
   jj: makeInfo({}),
   jjReadiness: { blocker: "NOT_INSTALLED" },
-  voiceModels: makeInfo({}),
+  voiceModels: [],
 };
 
 afterEach(() => {

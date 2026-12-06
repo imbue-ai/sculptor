@@ -6,7 +6,7 @@
 //   - a rolling active-audio window (bounded to ~20 s of samples).
 // The driver periodically transcribes the whole active window for the live
 // preview, so per-tick work stays bounded no matter how long the turn runs.
-// Once the window exceeds the cap, the turn slices off a head of audio at a
+// Once the window exceeds the soft cap, the turn slices off a head of audio at a
 // genuine pause (a contiguous low-energy run of >= ~200 ms — a real inter-word
 // gap, never a stop-consonant closure), hands that head out to be transcribed,
 // and folds the resulting text into the committed words. Because the cut lands
@@ -124,11 +124,13 @@ const concatFrames = (chunks: Array<Float32Array>): Float32Array => {
 
 export type StreamingTurnOptions = {
   sampleRate: number;
-  /** The model-input cap: once the window exceeds this, look for a pause to
-   *  slice at. Moonshine is a short-audio model; past ~20 s its decoder loops. */
-  maxWindowSeconds: number;
-  /** Waiting for a genuine pause may let the window grow past the cap; at this
-   *  absolute bound a cut is forced (quietest frame) rather than waiting longer. */
+  /** Past this much window, look for a pause to slice at: the engine's call
+   *  limit less a margin. Moonshine is a short-audio model; past ~20 s its
+   *  decoder loops. */
+  softCapSeconds: number;
+  /** Waiting for a genuine pause may let the window grow past the soft cap; at
+   *  this bound, the most audio one call may carry, a cut is forced at the
+   *  quietest frame rather than waiting longer. */
   hardCapSeconds: number;
   /** A qualifying pause is a contiguous quiet run at least this long — a real
    *  inter-word/phrase gap. Shorter dips (a stop-consonant closure is
@@ -136,7 +138,7 @@ export type StreamingTurnOptions = {
   minPauseMs: number;
   /** Never slice off a sliver: a head must be at least this long. */
   minHeadSeconds: number;
-  /** The forced cut hunts for the quietest single frame this far back from the cap. */
+  /** The forced cut hunts for the quietest single frame this far back from the soft cap. */
   forcedCutSearchSeconds: number;
   /** A frame is "quiet" when its RMS is under both an absolute floor and a
    *  fraction of the loudest frame heard this turn (mic gains vary widely). */
@@ -146,7 +148,7 @@ export type StreamingTurnOptions = {
 
 export const STREAMING_TURN_DEFAULTS: StreamingTurnOptions = {
   sampleRate: 16000,
-  maxWindowSeconds: 20,
+  softCapSeconds: 20,
   hardCapSeconds: 30,
   minPauseMs: 200,
   minHeadSeconds: 1,
@@ -170,7 +172,7 @@ export type WindowAudio = { audio: Float32Array; epoch: number };
  *     text, then committedText IS the turn's transcript.
  */
 export class StreamingTurn {
-  private readonly maxWindow: number;
+  private readonly softCap: number;
   private readonly hardCap: number;
   private readonly minPauseSamples: number;
   private readonly minHead: number;
@@ -185,12 +187,10 @@ export class StreamingTurn {
   private peakRms = 0;
   private turnEpoch = 0;
   private hypothesis: Array<string> = [];
-  private previousHypothesis: Array<string> = [];
-  private agreedPrefix = 0;
 
   constructor(options?: Partial<StreamingTurnOptions>) {
     const resolved = { ...STREAMING_TURN_DEFAULTS, ...options };
-    this.maxWindow = Math.round(resolved.maxWindowSeconds * resolved.sampleRate);
+    this.softCap = Math.round(resolved.softCapSeconds * resolved.sampleRate);
     this.hardCap = Math.round(resolved.hardCapSeconds * resolved.sampleRate);
     this.minPauseSamples = Math.round((resolved.minPauseMs / 1000) * resolved.sampleRate);
     this.minHead = Math.round(resolved.minHeadSeconds * resolved.sampleRate);
@@ -221,59 +221,48 @@ export class StreamingTurn {
     return this.committed.join(" ");
   }
 
-  get committedWordCount(): number {
-    return this.committed.length;
-  }
-
   /** A copy of the current active window, tagged with the epoch that must
    *  accompany the resulting hypothesis (a slice in between invalidates it). */
   windowAudio(): WindowAudio {
     return { audio: concatFrames(this.frames), epoch: this.turnEpoch };
   }
 
-  /** Fold one live hypothesis over the current window into the preview state.
-   *  Never touches the committed words — those come only from commitText(). */
+  /** Take one live hypothesis over the window into the preview. Never touches
+   *  the committed words — those come only from commitText(). A hypothesis from
+   *  before a slice is ignored. */
   applyHypothesis(text: string, epoch: number): void {
     if (epoch !== this.turnEpoch) return;
-    const hypothesis = cleanAsrText(text).split(" ").filter(Boolean);
-    let i = 0;
-    const m = Math.min(this.previousHypothesis.length, hypothesis.length);
-    while (i < m && normalizeWord(hypothesis[i]) === normalizeWord(this.previousHypothesis[i])) i += 1;
-    this.agreedPrefix = i;
-    this.previousHypothesis = hypothesis;
-    this.hypothesis = hypothesis;
+    this.hypothesis = cleanAsrText(text).split(" ").filter(Boolean);
   }
 
-  /** The live preview, at any moment and any turn length: all committed text
-   *  plus the latest window hypothesis (LocalAgreement-2 marks how much of the
-   *  tail two consecutive hypotheses agreed on). */
-  liveParts(): { stable: string; tentative: string } {
-    return {
-      stable: this.committed.concat(this.hypothesis.slice(0, this.agreedPrefix)).join(" "),
-      tentative: this.hypothesis.slice(this.agreedPrefix).join(" "),
-    };
+  /** The window's current hypothesis: the part of the live text that is not yet final. */
+  get tentativeText(): string {
+    return this.hypothesis.join(" ");
   }
 
+  /** The live text at any moment and any turn length: the committed words,
+   *  then the window's hypothesis. */
   get liveText(): string {
-    const parts = this.liveParts();
-    return `${parts.stable} ${parts.tentative}`.trim();
+    return [this.committedText, this.tentativeText].filter(Boolean).join(" ");
   }
 
   /** Fold a transcribed audio chunk (a head slice or a drained chunk) into the
-   *  committed words, junk-filtered, de-looped, and seam-de-duped. */
-  commitText(rawText: string): void {
+   *  committed words, junk-filtered, de-looped, and seam-de-duped. Returns the
+   *  words that were added. */
+  commitText(rawText: string): string {
     const text = cleanAsrText(rawText);
-    if (!text) return;
+    if (!text) return "";
     const words = dropSeamOverlap(this.committed, text.split(" "));
     for (const word of words) this.committed.push(word);
+    return words.join(" ");
   }
 
-  /** If the window is over the cap and a safe cut exists, slice off the head:
+  /** If the window is over the soft cap and a safe cut exists, slice off the head:
    *  remove that audio from the window and return it for transcribe-and-commit.
-   *  Returns null while no cut is due — or, past the cap but under the hard
+   *  Returns null while no cut is due — or, past the soft cap but under the hard
    *  cap, while no qualifying pause exists yet (never cut inside a word). */
   takeHeadSlice(): Float32Array | null {
-    if (this.samples <= this.maxWindow) return null;
+    if (this.samples <= this.softCap) return null;
     let cutFrame = this.findPauseCutFrame();
     if (cutFrame === null) {
       if (this.samples < this.hardCap) return null;
@@ -283,12 +272,12 @@ export class StreamingTurn {
   }
 
   /** Empty the window as a sequence of transcribe-and-commit chunks (each cut
-   *  pause-anchored where possible, every chunk <= the cap except a degenerate
+   *  pause-anchored where possible, every chunk <= the soft cap except a degenerate
    *  single over-long frame). Call at end of turn; commit each chunk's text in
    *  order and committedText is then the turn's full transcript. */
   drainChunks(): Array<Float32Array> {
     const chunks: Array<Float32Array> = [];
-    while (this.samples > this.maxWindow) {
+    while (this.samples > this.softCap) {
       let cutFrame = this.findPauseCutFrame();
       if (cutFrame === null) cutFrame = this.forcedCutFrame();
       const head = this.sliceAt(cutFrame);
@@ -318,10 +307,10 @@ export class StreamingTurn {
     return offsets;
   }
 
-  /** The LATEST genuine pause whose cut point fits in [minHead, maxWindow]:
+  /** The LATEST genuine pause whose cut point fits in [minHead, softCap]:
    *  a contiguous run of quiet frames spanning >= minPause. Cut at the run's
    *  middle (silence on both sides — between words by construction), walked
-   *  back inside the run if the middle overshoots the cap. */
+   *  back inside the run if the middle overshoots the soft cap. */
   private findPauseCutFrame(): number | null {
     const threshold = this.quietThreshold();
     const offsets = this.frameOffsets();
@@ -339,9 +328,9 @@ export class StreamingTurn {
         const runEnd = i;
         if (offsets[runEnd] - offsets[runStart] >= this.minPauseSamples) {
           let cut = runStart + Math.floor((runEnd - runStart) / 2);
-          while (cut > runStart && offsets[cut] > this.maxWindow) cut -= 1;
+          while (cut > runStart && offsets[cut] > this.softCap) cut -= 1;
           const at = offsets[cut];
-          if (at >= this.minHead && at <= this.maxWindow) best = cut;
+          if (at >= this.minHead && at <= this.softCap) best = cut;
         }
         runStart = -1;
       }
@@ -349,17 +338,17 @@ export class StreamingTurn {
     return best;
   }
 
-  /** No pause by the hard cap: cut at the quietest single frame near the cap
+  /** No pause by the hard cap: cut at the quietest single frame near the soft cap
    *  (best effort — the seam de-dup in commitText backstops this cut). */
   private forcedCutFrame(): number | null {
     const offsets = this.frameOffsets();
-    const from = Math.max(this.minHead, this.maxWindow - this.forcedSearch);
+    const from = Math.max(this.minHead, this.softCap - this.forcedSearch);
     let cut: number | null = null;
     let best = Infinity;
     let lastInCap: number | null = null;
     for (let i = 0; i < this.frames.length; i += 1) {
       const at = offsets[i];
-      if (at > this.maxWindow) break;
+      if (at > this.softCap) break;
       if (at >= this.minHead) lastInCap = i;
       if (at >= from && this.frameLevels[i] < best) {
         best = this.frameLevels[i];
@@ -385,7 +374,5 @@ export class StreamingTurn {
     for (const frame of this.frames) this.samples += frame.length;
     this.turnEpoch += 1;
     this.hypothesis = [];
-    this.previousHypothesis = [];
-    this.agreedPrefix = 0;
   }
 }

@@ -1,16 +1,17 @@
-// The main-thread handle on the ASR worker: init handshake, one-at-a-time
-// transcribe RPC (the engine's FIFO chain guarantees a single outstanding
-// request), and death detection. A dead client stays dead — the engine drops it
-// and spawns a fresh one, reloading the pipeline (local-vocal's worker-reload
-// pattern).
+// The main-thread handle on the ASR worker: init handshake with load progress,
+// one-at-a-time transcribe RPC, and death detection. A dead client stays dead:
+// its owner starts a fresh one, which loads the pipeline again.
 
 import type { AsrWorkerInit, AsrWorkerResponse } from "./asrWorker.ts";
+import { SpeechEngineLoadError, SpeechEngineLostError } from "./speechModelErrors.ts";
 
 export type AsrClientConfig = Omit<AsrWorkerInit, "type">;
 
 export type AsrClient = {
-  /** Resolves once the worker's pipeline is loaded; rejects on init failure. */
+  /** Resolves once the pipeline has loaded; rejects on init failure. */
   ready: Promise<void>;
+  /** Resolves, with why, once the worker is gone: crashed, failed to load, or disposed. Never rejects. */
+  dead: Promise<Error>;
   isDead: boolean;
   transcribe(audio: Float32Array): Promise<string>;
   dispose(): void;
@@ -18,22 +19,31 @@ export type AsrClient = {
 
 type PendingRequest = { resolve: (text: string) => void; reject: (error: Error) => void };
 
-export const createAsrClient = (config: AsrClientConfig): AsrClient => {
+export const createAsrClient = (inputs: {
+  config: AsrClientConfig;
+  /** How far the model's load has got, in bytes of its weights. */
+  onProgress: (loadedBytes: number, totalBytes: number) => void;
+}): AsrClient => {
+  const { config, onProgress } = inputs;
   const worker = new Worker(new URL("./asrWorker.ts", import.meta.url), { type: "module" });
   const pending = new Map<number, PendingRequest>();
   let nextId = 0;
   let resolveReady: () => void = () => undefined;
   let rejectReady: (error: Error) => void = () => undefined;
+  let resolveDead: (error: Error) => void = () => undefined;
 
   const client: AsrClient = {
     ready: new Promise<void>((resolve, reject) => {
       resolveReady = resolve;
       rejectReady = reject;
     }),
+    dead: new Promise<Error>((resolve) => {
+      resolveDead = resolve;
+    }),
     isDead: false,
     transcribe(audio: Float32Array): Promise<string> {
       if (client.isDead) {
-        return Promise.reject(new Error("ASR worker is not running"));
+        return Promise.reject(new SpeechEngineLostError("ASR worker is not running"));
       }
       nextId += 1;
       const id = nextId;
@@ -44,7 +54,7 @@ export const createAsrClient = (config: AsrClientConfig): AsrClient => {
       return request;
     },
     dispose(): void {
-      die(new Error("ASR worker disposed"));
+      die(new SpeechEngineLostError("ASR worker disposed"));
     },
   };
 
@@ -53,6 +63,7 @@ export const createAsrClient = (config: AsrClientConfig): AsrClient => {
     client.isDead = true;
     worker.terminate();
     rejectReady(error);
+    resolveDead(error);
     for (const request of pending.values()) {
       request.reject(error);
     }
@@ -60,17 +71,20 @@ export const createAsrClient = (config: AsrClientConfig): AsrClient => {
   };
 
   worker.onerror = (event): void => {
-    die(new Error(event.message || "ASR worker crashed"));
+    die(new SpeechEngineLostError(event.message || "ASR worker crashed"));
   };
 
   worker.onmessage = (event: MessageEvent<AsrWorkerResponse>): void => {
     const response = event.data;
     switch (response.type) {
+      case "progress":
+        onProgress(response.loadedBytes, response.totalBytes);
+        break;
       case "ready":
         resolveReady();
         break;
       case "init-error":
-        die(new Error(response.message));
+        die(new SpeechEngineLoadError(response.message));
         break;
       case "result":
         pending.get(response.id)?.resolve(response.text);

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 
 import type { DependenciesStatus, DependencyInfo, JjReadiness } from "~/api";
 import { dependenciesStatusAtom } from "~/common/state/atoms/dependenciesStatus";
@@ -26,6 +27,12 @@ const optionalCliNotInstalled: DependencyInfo = {
   versionRange: null,
   isVersionInRange: null,
 };
+
+// Not downloaded yet, whichever kind of device the browser showing the story is.
+const voiceModelsNotDownloaded: DependenciesStatus["voiceModels"] = [
+  { engineId: "moonshine-base", isInstalled: false, downloadSizeBytes: 69_238_143 },
+  { engineId: "moonshine-tiny", isInstalled: false, downloadSizeBytes: 34_407_156 },
+];
 
 const jjNotInstalled: JjReadiness = { blocker: "NOT_INSTALLED" };
 
@@ -75,7 +82,7 @@ const managedUpToDate: DependenciesStatus = {
   gh: optionalCliNotInstalled,
   jj: optionalCliNotInstalled,
   jjReadiness: jjNotInstalled,
-  voiceModels: optionalCliNotInstalled,
+  voiceModels: voiceModelsNotDownloaded,
 };
 
 const managedOutOfRange: DependenciesStatus = {
@@ -102,7 +109,7 @@ const managedOutOfRange: DependenciesStatus = {
   gh: optionalCliNotInstalled,
   jj: optionalCliNotInstalled,
   jjReadiness: jjNotInstalled,
-  voiceModels: optionalCliNotInstalled,
+  voiceModels: voiceModelsNotDownloaded,
 };
 
 const pathMode: DependenciesStatus = {
@@ -128,7 +135,7 @@ const pathMode: DependenciesStatus = {
   gh: optionalCliNotInstalled,
   jj: optionalCliNotInstalled,
   jjReadiness: jjNotInstalled,
-  voiceModels: optionalCliNotInstalled,
+  voiceModels: voiceModelsNotDownloaded,
 };
 
 const customMode: DependenciesStatus = {
@@ -154,7 +161,7 @@ const customMode: DependenciesStatus = {
   gh: optionalCliNotInstalled,
   jj: optionalCliNotInstalled,
   jjReadiness: jjNotInstalled,
-  voiceModels: optionalCliNotInstalled,
+  voiceModels: voiceModelsNotDownloaded,
 };
 
 const notInstalled: DependenciesStatus = {
@@ -180,7 +187,7 @@ const notInstalled: DependenciesStatus = {
   gh: optionalCliNotInstalled,
   jj: optionalCliNotInstalled,
   jjReadiness: jjNotInstalled,
-  voiceModels: optionalCliNotInstalled,
+  voiceModels: voiceModelsNotDownloaded,
 };
 
 const withInstallProgress: DependenciesStatus = {
@@ -224,7 +231,7 @@ const managedUpgradeFailed: DependenciesStatus = {
   gh: optionalCliNotInstalled,
   jj: optionalCliNotInstalled,
   jjReadiness: jjNotInstalled,
-  voiceModels: optionalCliNotInstalled,
+  voiceModels: voiceModelsNotDownloaded,
 };
 
 const ghInstalledAuthed: DependenciesStatus = {
@@ -242,13 +249,16 @@ const Wrapper = ({ deps }: { deps: DependenciesStatus }): ReactElement => {
   store.set(dependenciesStatusAtom, deps);
   return (
     <JotaiProvider store={store}>
-      <div style={{ width: "700px" }}>
-        <DependenciesSettingsSection
-          onSettingChange={async (field, value) => {
-            console.log("Setting changed:", field, value);
-          }}
-        />
-      </div>
+      {/* The section reads the URL for the onboarding deep link to a CLI. */}
+      <MemoryRouter>
+        <div style={{ width: "700px" }}>
+          <DependenciesSettingsSection
+            onSettingChange={async (field, value) => {
+              console.log("Setting changed:", field, value);
+            }}
+          />
+        </div>
+      </MemoryRouter>
     </JotaiProvider>
   );
 };

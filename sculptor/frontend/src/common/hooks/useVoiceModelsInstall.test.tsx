@@ -3,12 +3,12 @@ import { createStore, Provider } from "jotai";
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DependenciesStatus, DependencyInfo } from "~/api";
-import { useVoiceModelsInstall } from "~/common/hooks/useVoiceEntry";
+import type { DependenciesStatus, DependencyInfo, VoiceModelStatus } from "~/api";
+import { useVoiceModelsInstall } from "~/common/hooks/useVoiceModelsInstall";
 import { dependenciesStatusAtom } from "~/common/state/atoms/dependenciesStatus";
 
-const { mockInstallDependency, mockGetDependenciesStatus } = vi.hoisted(() => ({
-  mockInstallDependency: vi.fn(),
+const { mockInstallVoiceModel, mockGetDependenciesStatus } = vi.hoisted(() => ({
+  mockInstallVoiceModel: vi.fn(),
   mockGetDependenciesStatus: vi.fn(),
 }));
 
@@ -16,10 +16,15 @@ vi.mock("~/api", async (importOriginal) => {
   const original = await importOriginal();
   return {
     ...(original as object),
-    installDependency: mockInstallDependency,
+    installVoiceModel: mockInstallVoiceModel,
     getDependenciesStatus: mockGetDependenciesStatus,
   };
 });
+
+// This page dictates with Moonshine Base.
+vi.mock("~/common/hooks/usePageVoiceModel", () => ({
+  usePageVoiceModel: (): object => ({ isOffered: true, engineId: "moonshine-base" }),
+}));
 
 // The poll loop has its own tests (usePollingInterval.test.ts); stub it so these
 // tests stay timer-free. A test runs one poll tick by calling the function
@@ -37,7 +42,14 @@ vi.mock("~/common/hooks/usePollingInterval", () => ({
 
 const makeInfo = (overrides: Partial<DependencyInfo>): DependencyInfo => ({ installed: false, ...overrides });
 
-const makeStatus = (voiceModels: DependencyInfo): DependenciesStatus => ({
+const voiceModel = (overrides: Partial<VoiceModelStatus>): VoiceModelStatus => ({
+  engineId: "moonshine-base",
+  isInstalled: false,
+  downloadSizeBytes: 10,
+  ...overrides,
+});
+
+const makeStatus = (voiceModels: Array<VoiceModelStatus>): DependenciesStatus => ({
   git: makeInfo({ installed: true }),
   claude: makeInfo({ installed: true }),
   pi: makeInfo({}),
@@ -47,10 +59,10 @@ const makeStatus = (voiceModels: DependencyInfo): DependenciesStatus => ({
   voiceModels,
 });
 
-const INSTALLING = makeStatus(
-  makeInfo({ installProgress: { tool: "VOICE_MODELS", bytesDownloaded: 1, totalBytes: 10 } }),
-);
-const INSTALLED = makeStatus(makeInfo({ installed: true }));
+const INSTALLING = makeStatus([
+  voiceModel({ installProgress: { tool: "VOICE_MODELS", bytesDownloaded: 1, totalBytes: 10 } }),
+]);
+const INSTALLED = makeStatus([voiceModel({ isInstalled: true, downloadSizeBytes: 0 })]);
 
 describe("useVoiceModelsInstall", () => {
   let store: ReturnType<typeof createStore>;
@@ -61,7 +73,7 @@ describe("useVoiceModelsInstall", () => {
 
   const startInstall = async (): Promise<{ current: ReturnType<typeof useVoiceModelsInstall> }> => {
     store.set(dependenciesStatusAtom, INSTALLING);
-    mockInstallDependency.mockResolvedValue({ data: { success: true } });
+    mockInstallVoiceModel.mockResolvedValue({ data: { success: true } });
     const { result } = renderHook(() => useVoiceModelsInstall(), { wrapper });
     await act(async () => {
       result.current.handleInstall();
@@ -72,6 +84,27 @@ describe("useVoiceModelsInstall", () => {
   beforeEach(() => {
     store = createStore();
     vi.clearAllMocks();
+  });
+
+  it("downloads the engine this page dictates with", async () => {
+    await startInstall();
+
+    expect(mockInstallVoiceModel).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ body: { engineId: "moonshine-base" } }),
+    );
+  });
+
+  it("reports this page's model and the size of its download, not another engine's", () => {
+    store.set(
+      dependenciesStatusAtom,
+      makeStatus([
+        voiceModel({ engineId: "moonshine-tiny", isInstalled: true, downloadSizeBytes: 0 }),
+        voiceModel({ downloadSizeBytes: 69_000_000 }),
+      ]),
+    );
+    const { result } = renderHook(() => useVoiceModelsInstall(), { wrapper });
+
+    expect(result.current).toMatchObject({ isOffered: true, isInstalled: false, downloadSizeBytes: 69_000_000 });
   });
 
   it("keeps a newer stream frame when a poll response lands after it", async () => {

@@ -1,0 +1,125 @@
+/* The morph: a grid of one column holding the label, 0fr at rest and 1fr while loading, so the wrapper grows
+   from the mic's own width to the label's with no measuring; the mic sits over its right end and fades. Its box is
+   the mic's: a ghost icon button with no margin is its 16px glyph and 8px of padding all round, which centres it
+   on the row like the 32px icon buttons beside it. */
+.morph {
+  display: inline-grid;
+  flex-shrink: 0;
+  grid-template-columns: 0fr;
+  height: var(--space-6);
+  min-width: var(--space-6);
+  position: relative;
+  transition: grid-template-columns var(--duration-slow) var(--ease-in-out);
+
+  &[data-dictation-loading] {
+    grid-template-columns: 1fr;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* A ghost button with none of a button's chrome. No padding, margin or border on the label itself: a 0fr column
+   still holds its item's own, and that strip would show the first letter beside the mic at rest, so the padding
+   sits on the text's own box inside the clipped label. Doubled to outrank the button's own size and variant
+   styles. */
+.label.label {
+  align-items: stretch;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-2);
+  color: var(--gray-11);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
+  height: var(--space-6);
+  justify-content: center;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  user-select: none;
+  white-space: nowrap;
+
+  &:disabled {
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-8);
+    outline-offset: 2px;
+  }
+}
+
+.labelText {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-1);
+}
+
+.bar {
+  background-color: var(--accent-9);
+  height: 2px;
+  margin-top: 2px;
+  transition: width var(--duration-normal) var(--ease-default);
+}
+
+/* The fade is on a span of its own rather than on the button, whose own styles carry transitions already. */
+.mic {
+  position: absolute;
+  right: 0;
+  top: 0;
+  transition:
+    opacity var(--duration-slow) var(--ease-in-out),
+    scale var(--duration-slow) var(--ease-in-out);
+
+  &[data-hidden] {
+    opacity: 0%;
+    pointer-events: none;
+    scale: 0.6;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* Listening holds the ghost button's pressed look in the neutral tint, so the button reads as held down. */
+.micButton[data-listening] {
+  background-color: var(--gray-a4);
+  color: var(--gray-12);
+}
+
+.glyphBox {
+  display: inline-flex;
+  height: 16px;
+  position: relative;
+  width: 16px;
+}
+
+.faintGlyph {
+  color: var(--gray-a8);
+}
+
+/* Centred on the glyph's bottom-right corner, ringed in the composer's background so it separates from the
+   glyph. */
+.badge {
+  border-radius: var(--radius-full);
+  bottom: 0;
+  box-shadow: 0 0 0 1.5px var(--accent-1);
+  color: var(--amber-9);
+  display: flex;
+  height: 10px;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  transform: translate(50%, 50%);
+  width: 10px;
+}

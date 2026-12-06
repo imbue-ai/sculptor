@@ -2,12 +2,13 @@ import { useSetAtom } from "jotai";
 import type { ReactElement } from "react";
 import { useCallback, useState } from "react";
 
+import { shownMessageText, withoutDictationNotes } from "~/common/utils/dictationNote.ts";
 import { DEFAULT_LLM_MODEL } from "~/common/utils/modelConstants.ts";
 
 import type { ChatMessage, LlmModel } from "../../../api";
 import { sendWorkspaceAgentMessages } from "../../../api";
 import { attachedFilesAtomFamily } from "../../../common/state/atoms/attachedFiles.ts";
-import { promptDraftAtomFamily } from "../../../common/state/atoms/promptDrafts.ts";
+import { promptDraftAtomFamily, promptDraftDictatedAtomFamily } from "../../../common/state/atoms/promptDrafts.ts";
 import { useAgentModel } from "../../../common/state/hooks/useAgentHelpers.ts";
 import { useChatAgent } from "../chat/ChatAgentContext.tsx";
 import { type EditConflictData, QueuedMessageBar } from "./QueuedMessageBar.tsx";
@@ -33,6 +34,7 @@ export const QueuedMessages = ({ messages }: QueuedMessagesProps): ReactElement 
   // Write-only — avoids subscribing to value changes that would cause
   // unnecessary re-renders of the parent component tree.
   const setPromptDraft = useSetAtom(promptDraftAtomFamily(agentId));
+  const setIsDraftDictated = useSetAtom(promptDraftDictatedAtomFamily(agentId));
   const setAttachedFiles = useSetAtom(attachedFilesAtomFamily(agentId));
 
   const handleEditConflict = useCallback((data: EditConflictData): void => {
@@ -41,12 +43,14 @@ export const QueuedMessages = ({ messages }: QueuedMessagesProps): ReactElement 
 
   const handleUndoOverwrite = useCallback((): void => {
     if (!undoDialogData) return;
-    setPromptDraft(undoDialogData.rawTextContent);
+    // The dictation note is for the model, not the box: the draft counts as holding dictated words instead.
+    setPromptDraft(shownMessageText(undoDialogData.rawTextContent));
+    if (withoutDictationNotes(undoDialogData.rawTextContent).hasNote) setIsDraftDictated(true);
     if (undoDialogData.fileSources.length > 0) {
       setAttachedFiles(undoDialogData.fileSources);
     }
     setUndoDialogData(null);
-  }, [undoDialogData, setPromptDraft, setAttachedFiles]);
+  }, [undoDialogData, setPromptDraft, setIsDraftDictated, setAttachedFiles]);
 
   const handleUndoRemove = useCallback((): void => {
     if (!undoDialogData) return;

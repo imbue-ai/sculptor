@@ -52,7 +52,7 @@ const makeStatus = (overrides: Partial<DependenciesStatus>): DependenciesStatus 
   gh: makeInfo({}),
   jj: makeInfo({}),
   jjReadiness: { blocker: "NOT_INSTALLED" },
-  voiceModels: makeInfo({}),
+  voiceModels: [],
   ...overrides,
 });
 

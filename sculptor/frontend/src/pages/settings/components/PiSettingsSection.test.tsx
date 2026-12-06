@@ -26,7 +26,7 @@ const makeStatus = (pi: DependencyInfo): DependenciesStatus => ({
   jj: makeInfo({}),
   jjReadiness: { blocker: "NOT_INSTALLED" },
   loginShellJj: null,
-  voiceModels: makeInfo({}),
+  voiceModels: [],
 });
 
 describe("PiSettingsSection", () => {

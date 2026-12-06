@@ -40,7 +40,7 @@ const makeStatus = (gh: DependencyInfo): DependenciesStatus => ({
   gh,
   jj: makeInfo({}),
   jjReadiness: { blocker: "NOT_INSTALLED" },
-  voiceModels: makeInfo({}),
+  voiceModels: [],
 });
 
 const PROJECT = { objectId: "p1", name: "Repo One" } as Project;
