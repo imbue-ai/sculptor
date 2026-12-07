@@ -217,4 +217,13 @@ describe("SectionHeader wheel scrolling", () => {
     expect(tablist.scrollLeft).toBe(0);
     expect(event.defaultPrevented).toBe(false);
   });
+
+  it("lets the wheel pass through when every tab already fits", () => {
+    renderTwoTabs();
+    giveScrollGeometry(screen.getByRole("tablist"), { contentWidth: 300, viewportWidth: 400 });
+
+    const event = wheelOver(screen.getByTestId(`${ElementIds.PANEL_TAB}-changes`), { deltaY: 120 });
+
+    expect(event.defaultPrevented).toBe(false);
+  });
 });
