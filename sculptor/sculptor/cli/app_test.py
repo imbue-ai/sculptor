@@ -11,10 +11,12 @@ from sculptor.cli.app import resolve_and_publish_backend_port
 from sculptor.cli.app import typer_cli
 from sculptor.config.settings import DEFAULT_BACKEND_PORT
 from sculptor.config.user_config import UserConfig
+from sculptor.services.jj_version import JJ_PINNED_VERSION
 from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjWorkspace
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import run_jj
 from sculptor.web.middleware import get_settings
 
@@ -136,3 +138,17 @@ def test_the_cli_names_the_jj_it_found_when_that_jj_is_too_old_to_find_a_jj_work
     message = str(refusal.value)
     assert "Sculptor needs a working jj to find that workspace's repository" in message
     assert f"jj 0.28.2 at {jj_too_old} is not supported" in message
+
+
+def test_the_cli_names_sculptors_jj_and_the_fixes_for_a_jj_workspace_of_a_repository_a_newer_jj_changed(
+    jj_resolved_to_the_pinned_binary: None, jj_colocated_repo: JjColocatedRepo, jj_workspace: JjWorkspace
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+    command = typer.main.get_command(typer_cli)
+
+    with pytest.raises(typer.BadParameter) as refusal:
+        command.make_context("sculptor", [str(jj_workspace.path)])
+
+    message = str(refusal.value)
+    assert f"Selected directory is inside the jj workspace at {jj_workspace.path.resolve()}." in message
+    assert f"Sculptor's jj {JJ_PINNED_VERSION} cannot read this repository, which a newer jj has changed." in message

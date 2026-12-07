@@ -1,5 +1,7 @@
 """The command runners the VCS seam uses, built together so that a new runner is added in one place."""
 
+from typing import Callable
+
 from pydantic import ConfigDict
 
 from sculptor.foundation.concurrency_group import ConcurrencyGroup
@@ -24,8 +26,16 @@ def build_vcs_runners(
     concurrency_group: ConcurrencyGroup,
     resolve_binary: BinaryResolver,
     read_env_overrides: EnvOverridesReader = read_no_env_overrides,
+    *,
+    describe_unsupported_jj_repository: Callable[[], str],
 ) -> VcsRunners:
+    """The runners, with `describe_unsupported_jj_repository` wording a repository the jj runner cannot read."""
     return VcsRunners(
         git=GitCli(concurrency_group, resolve_binary, read_env_overrides),
-        jj=JjCli(concurrency_group, resolve_binary, read_env_overrides),
+        jj=JjCli(
+            concurrency_group,
+            resolve_binary,
+            read_env_overrides,
+            describe_unsupported_repository=describe_unsupported_jj_repository,
+        ),
     )

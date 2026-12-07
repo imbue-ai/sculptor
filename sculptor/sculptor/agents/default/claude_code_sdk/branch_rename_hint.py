@@ -56,7 +56,10 @@ def _resolve_git_branch_rename_hint(
     environment: AgentExecutionEnvironment, naming_pattern: str
 ) -> BranchRenameHint | None:
     git = build_vcs_runners(
-        environment.concurrency_group, environment.get_tool_binary_path, environment.get_project_env_overrides
+        environment.concurrency_group,
+        environment.get_tool_binary_path,
+        environment.get_project_env_overrides,
+        describe_unsupported_jj_repository=environment.describe_unsupported_jj_repository,
     ).git
     checkout = environment.get_working_directory()
     try:

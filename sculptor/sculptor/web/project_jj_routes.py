@@ -14,9 +14,7 @@ from fastapi import Request
 from sculptor.database.models import Project
 from sculptor.primitives.ids import ProjectID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
-from sculptor.services.dependency_management_service import DependencyManagementService
 from sculptor.services.jj_availability import JjUnavailableError
-from sculptor.services.jj_availability import describe_unsupported_repository
 from sculptor.services.project_jj_state_service.project_jj_state_service import ColocationAlreadyRunningError
 from sculptor.services.project_jj_state_service.project_jj_state_service import ColocationBlockedError
 from sculptor.services.project_jj_state_service.project_jj_state_service import RepositoryNotColocatedError
@@ -48,7 +46,7 @@ def get_project_jj_preflight(
     services = get_services_from_request_or_websocket(request)
     project = _get_project(services, user_session, validate_project_id(project_id))
     services.project_jj_state_service.refresh_project(project)
-    with _refusals_as_http_errors(services.dependency_management_service):
+    with _refusals_as_http_errors():
         return services.project_jj_state_service.read_preflight(project)
 
 
@@ -66,7 +64,7 @@ def colocate_project_with_jj(
     """
     services = get_services_from_request_or_websocket(request)
     project = _get_project(services, user_session, validate_project_id(project_id))
-    with _refusals_as_http_errors(services.dependency_management_service):
+    with _refusals_as_http_errors():
         services.project_jj_state_service.start_colocation(project)
 
 
@@ -86,7 +84,7 @@ def update_use_jj_for_new_workspaces(
     services = get_services_from_request_or_websocket(request)
     project = _get_project(services, user_session, validated_project_id)
     if use_jj_request.use_jj_for_new_workspaces:
-        with _refusals_as_http_errors(services.dependency_management_service):
+        with _refusals_as_http_errors():
             services.project_jj_state_service.require_colocation(project)
     with user_session.open_transaction(services) as transaction:
         updated_project = transaction.update_project_fields(
@@ -111,7 +109,7 @@ def list_project_jj_bookmarks(
     """
     services = get_services_from_request_or_websocket(request)
     project = _get_project(services, user_session, validate_project_id(project_id))
-    with _refusals_as_http_errors(services.dependency_management_service):
+    with _refusals_as_http_errors():
         bookmarks = services.project_jj_state_service.list_bookmark_choices(project)
     return JjBookmarkChoicesResponse(bookmarks=bookmarks)
 
@@ -125,18 +123,18 @@ def _get_project(services: CompleteServiceCollection, user_session: UserSession,
 
 
 @contextmanager
-def _refusals_as_http_errors(dependency_management_service: DependencyManagementService) -> Iterator[None]:
+def _refusals_as_http_errors() -> Iterator[None]:
     """Answer each way the repository jj service refuses with the status every route here gives it."""
     try:
         yield
     except JjUnavailableError as e:
         raise HTTPException(status_code=412, detail=str(e)) from e
-    except (RepositoryNotColocatedError, ColocationBlockedError, ColocationAlreadyRunningError) as e:
+    except (
+        RepositoryNotColocatedError,
+        ColocationBlockedError,
+        ColocationAlreadyRunningError,
+        JjUnsupportedRepositoryError,
+    ) as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
-    except JjUnsupportedRepositoryError as e:
-        status = dependency_management_service.get_status()
-        raise HTTPException(
-            status_code=409, detail=describe_unsupported_repository(status.jj.version, status.login_shell_jj)
-        ) from e
     except VcsCommandError as e:
         raise HTTPException(status_code=409, detail=f"Cannot read the repository: {e}") from e

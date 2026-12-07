@@ -39,6 +39,7 @@ from sculptor.interfaces.agents.agent import EnvironmentTypes
 from sculptor.interfaces.agents.agent import RegisteredTerminalAgentConfig
 from sculptor.services.data_model_service.data_types import DataModelTransaction
 from sculptor.services.dependency_management_service import Dependency
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.task_service.data_types import ServiceCollectionForTask
 from sculptor.services.task_service.errors import UserPausedTaskError
 from sculptor.services.user_config.user_config import read_jj_snapshot_max_new_file_size_mib
@@ -225,7 +226,13 @@ def _run_terminal_agent_in_environment(
     }
     vcs = make_workspace_vcs(
         underlying_env.get_initialization_strategy(),
-        build_vcs_runners(environment_concurrency_group, services.dependency_management_service.resolve_binary_path),
+        build_vcs_runners(
+            environment_concurrency_group,
+            services.dependency_management_service.resolve_binary_path,
+            describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+                services.dependency_management_service
+            ),
+        ),
         environment_concurrency_group,
         read_jj_snapshot_max_new_file_size_mib,
     )

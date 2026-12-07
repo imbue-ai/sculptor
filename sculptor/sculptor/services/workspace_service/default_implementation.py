@@ -46,6 +46,7 @@ from sculptor.services.data_model_service.api import TaskDataModelService
 from sculptor.services.data_model_service.data_types import DataModelTransaction
 from sculptor.services.data_model_service.data_types import WorkspaceFieldUpdate
 from sculptor.services.dependency_management_service import DependencyManagementService
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.jj_availability import prepare_jj_for_git_workspace_launch
 from sculptor.services.jj_availability import prepare_jj_for_launch
 from sculptor.services.jj_availability import require_jj_available
@@ -382,7 +383,11 @@ class DefaultWorkspaceService(WorkspaceService):
             workspace_sync_dir=settings.workspace_sync_path,
             backend_port=settings.BACKEND_PORT,
             vcs_runners=build_vcs_runners(
-                workspace_concurrency_group, dependency_management_service.resolve_binary_path
+                workspace_concurrency_group,
+                dependency_management_service.resolve_binary_path,
+                describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+                    dependency_management_service
+                ),
             ),
         )
 

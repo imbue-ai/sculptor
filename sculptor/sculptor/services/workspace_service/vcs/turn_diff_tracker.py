@@ -19,7 +19,10 @@ def make_turn_diff_tracker(environment: AgentExecutionEnvironment) -> TurnDiffTr
             return DiffTracker(environment)
         case WorkspaceInitializationStrategy.JJ_WORKSPACE:
             jj = build_vcs_runners(
-                environment.concurrency_group, environment.get_tool_binary_path, environment.get_project_env_overrides
+                environment.concurrency_group,
+                environment.get_tool_binary_path,
+                environment.get_project_env_overrides,
+                describe_unsupported_jj_repository=environment.describe_unsupported_jj_repository,
             ).jj
             return JjTurnDiffTracker(jj, environment.get_working_directory(), environment.concurrency_group)
         case _ as unreachable:

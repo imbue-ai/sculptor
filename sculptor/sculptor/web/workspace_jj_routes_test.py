@@ -20,12 +20,15 @@ from sculptor.primitives.ids import RequestID
 from sculptor.primitives.ids import WorkspaceID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
 from sculptor.services.jj_availability import describe_jj_unavailability
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
+from sculptor.services.jj_version import JJ_PINNED_VERSION
 from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.services.workspace_service.vcs.data_types import CheckoutSpec
 from sculptor.services.workspace_service.vcs.errors import JjWorkingCopyStaleError
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
 from sculptor.web.auth import authenticate_anonymous
@@ -247,3 +250,19 @@ def test_updating_the_working_copy_while_jj_is_unavailable_says_why_it_is_unavai
     assert response.status_code == 412, response.text
     readiness = test_services.dependency_management_service.probe_jj_readiness()
     assert response.json()["detail"] == describe_jj_unavailability(readiness)
+
+
+def test_updating_the_working_copy_of_a_workspace_whose_repository_a_newer_jj_changed_names_sculptors_jj(
+    client: TestClient,
+    test_services: CompleteServiceCollection,
+    jj_colocated_repo: JjColocatedRepo,
+    jj_workspace_row: Workspace,
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    response = client.post(f"/api/v1/workspaces/{jj_workspace_row.object_id}/jj/update-stale")
+
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail == describe_unsupported_repository_from_status(test_services.dependency_management_service)
+    assert detail.startswith(f"Sculptor's jj {JJ_PINNED_VERSION} cannot read this repository")

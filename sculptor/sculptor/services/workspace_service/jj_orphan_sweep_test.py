@@ -8,6 +8,7 @@ from sculptor.services.workspace_service.jj_orphan_sweep import forget_orphaned_
 from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.testing.jj_repos import run_jj
 
 
@@ -30,7 +31,11 @@ def test_only_a_sculptor_workspace_with_no_directory_and_no_live_owner_is_forgot
     test_root_concurrency_group: ConcurrencyGroup,
     tmp_path: Path,
 ) -> None:
-    jj = JjCli(test_root_concurrency_group, lambda tool: str(jj_binary.path) if tool is Dependency.JJ else None)
+    jj = JjCli(
+        test_root_concurrency_group,
+        lambda tool: str(jj_binary.path) if tool is Dependency.JJ else None,
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
+    )
     orphan = str(WorkspaceID())
     live_without_directory = str(WorkspaceID())
     unowned_with_directory = str(WorkspaceID())

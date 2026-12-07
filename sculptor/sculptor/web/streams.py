@@ -59,6 +59,7 @@ from sculptor.web.data_types import StreamingUpdateSourceTypes
 from sculptor.web.data_types import UserUpdateSourceTypes
 from sculptor.web.data_types import WebviewCommandUiAction
 from sculptor.web.data_types import WorkspaceJjStateInfo
+from sculptor.web.data_types import WorkspaceJjUnreadableRepositoryInfo
 from sculptor.web.data_types import WorkspaceSetupOutputChunk
 from sculptor.web.data_types import WorkspaceSetupStatus
 from sculptor.web.derived import CodingAgentTaskView
@@ -342,6 +343,9 @@ class StreamingUpdate(SerializableModel):
     ui_webview_command_by_workspace_id: dict[WorkspaceID, WebviewCommandUiAction] = Field(default_factory=dict)
     ui_extension_command_by_workspace_id: dict[WorkspaceID, ExtensionCommandUiAction] = Field(default_factory=dict)
     workspace_jj_state_by_workspace_id: dict[WorkspaceID, WorkspaceJjStateInfo] = Field(default_factory=dict)
+    workspace_jj_unreadable_repository_by_workspace_id: dict[WorkspaceID, WorkspaceJjUnreadableRepositoryInfo] = Field(
+        default_factory=dict
+    )
     project_jj_state_by_project_id: dict[ProjectID, ProjectJjState] = Field(default_factory=dict)
 
 
@@ -459,6 +463,9 @@ def project_for_scope(
         ),
         workspace_jj_state_by_workspace_id=_narrow_by_workspace_id(
             update.workspace_jj_state_by_workspace_id, proj.scoped_workspace_ids
+        ),
+        workspace_jj_unreadable_repository_by_workspace_id=_narrow_by_workspace_id(
+            update.workspace_jj_unreadable_repository_by_workspace_id, proj.scoped_workspace_ids
         ),
         # Dropped like the projects in user_update, which narrow scopes never carry.
         project_jj_state_by_project_id={},
@@ -846,6 +853,9 @@ def _convert_to_streaming_update(
     updated_ui_webview_command_by_workspace_id: dict[WorkspaceID, WebviewCommandUiAction] = {}
     updated_ui_extension_command_by_workspace_id: dict[WorkspaceID, ExtensionCommandUiAction] = {}
     updated_workspace_jj_state_by_workspace_id: dict[WorkspaceID, WorkspaceJjStateInfo] = {}
+    updated_workspace_jj_unreadable_repository_by_workspace_id: dict[
+        WorkspaceID, WorkspaceJjUnreadableRepositoryInfo
+    ] = {}
     updated_project_jj_state_by_project_id: dict[ProjectID, ProjectJjState] = {}
     messages_by_task: dict[TaskID, list[Message]] = defaultdict(list)
 
@@ -879,6 +889,9 @@ def _convert_to_streaming_update(
 
         elif isinstance(model, WorkspaceJjStateInfo):
             updated_workspace_jj_state_by_workspace_id[model.workspace_id] = model
+
+        elif isinstance(model, WorkspaceJjUnreadableRepositoryInfo):
+            updated_workspace_jj_unreadable_repository_by_workspace_id[model.workspace_id] = model
 
         elif isinstance(model, ProjectJjState):
             updated_project_jj_state_by_project_id[model.project_id] = model
@@ -947,6 +960,7 @@ def _convert_to_streaming_update(
         ui_webview_command_by_workspace_id=updated_ui_webview_command_by_workspace_id,
         ui_extension_command_by_workspace_id=updated_ui_extension_command_by_workspace_id,
         workspace_jj_state_by_workspace_id=updated_workspace_jj_state_by_workspace_id,
+        workspace_jj_unreadable_repository_by_workspace_id=updated_workspace_jj_unreadable_repository_by_workspace_id,
         project_jj_state_by_project_id=updated_project_jj_state_by_project_id,
     )
 

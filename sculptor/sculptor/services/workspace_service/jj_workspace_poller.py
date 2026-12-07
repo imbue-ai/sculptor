@@ -1,12 +1,14 @@
 """Per-workspace jj state detection, owned by ``WorkspaceService``, beside the branch poller.
 
-This watches each live jj workspace and fans two signals out to subscriber queues:
+This watches each live jj workspace and fans three signals out to subscriber queues:
 
 - the workspace's **jj state**: its working copy and the bookmarks on its
   stack. A changed working-copy change id, which a commit or ``jj new`` makes,
-  also regenerates the workspace's diff; and
+  also regenerates the workspace's diff;
 - the workspace's **target branches**: the repository's unconflicted
-  bookmarks, minus the workspace's own.
+  bookmarks, minus the workspace's own; and
+- why Sculptor's jj **cannot read the workspace's repository**, which a newer
+  jj has changed, until a scan reads it again.
 
 Workspaces are grouped by the repository store they share. A cycle lists the
 store's ``op_heads/heads``, whose file names change on every jj operation, so
@@ -46,6 +48,7 @@ from sculptor.primitives.ids import WorkspaceID
 from sculptor.services.jj_availability import can_jj_read
 from sculptor.services.workspace_service.stale_working_copy_registry import StaleWorkingCopyRegistry
 from sculptor.services.workspace_service.vcs.errors import GitCommandInJjWorkspaceError
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.services.workspace_service.vcs.jj_data_types import JjHeadIdentity
 from sculptor.services.workspace_service.vcs.jj_repo_queries import select_target_candidates
@@ -57,6 +60,7 @@ from sculptor.web.data_types import DependenciesStatus
 from sculptor.web.data_types import JjReadiness
 from sculptor.web.data_types import StreamingUpdateSourceTypes
 from sculptor.web.data_types import WorkspaceJjStateInfo
+from sculptor.web.data_types import WorkspaceJjUnreadableRepositoryInfo
 from sculptor.web.data_types import WorkspaceTargetBranchesInfo
 
 # The branch poller's interval, so a jj workspace's header follows the agent as quickly as a git one's.
@@ -125,6 +129,8 @@ class JjWorkspacePoller:
         self._observer_lock = threading.Lock()
         self._state_by_workspace: dict[WorkspaceID, WorkspaceJjStateInfo] = {}
         self._target_info_by_workspace: dict[WorkspaceID, WorkspaceTargetBranchesInfo] = {}
+        # Only the workspaces whose repository cannot be read right now.
+        self._unreadable_repository_by_workspace: dict[WorkspaceID, WorkspaceJjUnreadableRepositoryInfo] = {}
 
         # ``_scan_lock`` serializes scans: the loop's, and those ``scan_now`` runs on its
         # caller's thread. The cache below is read and written only inside a scan.
@@ -146,6 +152,8 @@ class JjWorkspacePoller:
                 queue.put(state)
             for target_info in self._target_info_by_workspace.values():
                 queue.put(target_info)
+            for unreadable_repository in self._unreadable_repository_by_workspace.values():
+                queue.put(unreadable_repository)
 
     def remove_observer(self, queue: Queue[StreamingUpdateSourceTypes]) -> None:
         with self._observer_lock:
@@ -156,13 +164,19 @@ class JjWorkspacePoller:
         with self._observer_lock:
             return self._state_by_workspace.get(workspace_id)
 
-    def _publish(self, info: WorkspaceJjStateInfo | WorkspaceTargetBranchesInfo) -> None:
+    def _publish(
+        self, info: WorkspaceJjStateInfo | WorkspaceTargetBranchesInfo | WorkspaceJjUnreadableRepositoryInfo
+    ) -> None:
         with self._observer_lock:
             match info:
                 case WorkspaceJjStateInfo():
                     self._state_by_workspace[info.workspace_id] = info
                 case WorkspaceTargetBranchesInfo():
                     self._target_info_by_workspace[info.workspace_id] = info
+                case WorkspaceJjUnreadableRepositoryInfo(explanation=None):
+                    self._unreadable_repository_by_workspace.pop(info.workspace_id, None)
+                case WorkspaceJjUnreadableRepositoryInfo():
+                    self._unreadable_repository_by_workspace[info.workspace_id] = info
                 case _ as unreachable:
                     assert_never(unreachable)
             for observer in self._observers:
@@ -214,10 +228,13 @@ class JjWorkspacePoller:
                 scan = self._read_repository(store, members, force_recompute)
             except Exception as e:
                 self._log_scan_failure_once(store, e)
+                if isinstance(e, JjUnsupportedRepositoryError):
+                    self._publish_unreadable_repository_explanation(members, str(e))
                 # Their last state stays published until the repository can be read again.
                 kept_workspace_ids.update(workspace.object_id for workspace, _ in members)
                 continue
             self._failed_scan_keys.discard(store)
+            self._publish_unreadable_repository_explanation(members, None)
             for workspace, _ in members:
                 try:
                     is_in_scan = self._update_workspace(workspace, scan)
@@ -297,6 +314,17 @@ class JjWorkspacePoller:
             self._publish(target_info)
         return True
 
+    def _publish_unreadable_repository_explanation(
+        self, members: list[tuple[Workspace, Path]], explanation: str | None
+    ) -> None:
+        """Publish, for each workspace whose explanation it changes, why the repository cannot be read; None once it can."""
+        for workspace, _ in members:
+            previous = self._unreadable_repository_by_workspace.get(workspace.object_id)
+            if (None if previous is None else previous.explanation) != explanation:
+                self._publish(
+                    WorkspaceJjUnreadableRepositoryInfo(workspace_id=workspace.object_id, explanation=explanation)
+                )
+
     def _refresh_diff_safely(self, workspace_id: WorkspaceID) -> None:
         try:
             self._refresh_diff_on_working_copy_change(workspace_id)
@@ -322,6 +350,8 @@ class JjWorkspacePoller:
                 self._state_by_workspace.pop(workspace_id)
             for workspace_id in set(self._target_info_by_workspace) - kept_workspace_ids:
                 self._target_info_by_workspace.pop(workspace_id)
+            for workspace_id in set(self._unreadable_repository_by_workspace) - kept_workspace_ids:
+                self._unreadable_repository_by_workspace.pop(workspace_id)
         for store in set(self._scan_by_store) - live_stores:
             del self._scan_by_store[store]
 

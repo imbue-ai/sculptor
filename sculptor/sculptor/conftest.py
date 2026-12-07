@@ -17,6 +17,7 @@ from sculptor.services.dependency_management_service import InstallResult
 from sculptor.services.dependency_management_service import VoiceModelsInstaller
 from sculptor.services.git_repo_service.api import GitRepoService
 from sculptor.services.git_repo_service.default_implementation import DefaultGitRepoService
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.pi_login_service import PiLoginService
 from sculptor.services.project_jj_state_service.project_jj_state_service import ProjectJjStateService
 from sculptor.services.project_service.api import ProjectService
@@ -154,7 +155,11 @@ def test_service_collection(
         data_model_service=_test_data_model_service,
         workspace_service=_test_workspace_service,
         vcs_runners=build_vcs_runners(
-            pr_polling_concurrency_group, _test_dependency_management_service.resolve_binary_path
+            pr_polling_concurrency_group,
+            _test_dependency_management_service.resolve_binary_path,
+            describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+                _test_dependency_management_service
+            ),
         ),
     )
     ci_babysitter_service = CIBabysitterCoordinator(
@@ -177,7 +182,11 @@ def test_service_collection(
         project_service=_test_project_service,
         dependency_management_service=_test_dependency_management_service,
         vcs_runners=build_vcs_runners(
-            project_jj_state_concurrency_group, _test_dependency_management_service.resolve_binary_path
+            project_jj_state_concurrency_group,
+            _test_dependency_management_service.resolve_binary_path,
+            describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+                _test_dependency_management_service
+            ),
         ),
     )
     services = CompleteServiceCollection(

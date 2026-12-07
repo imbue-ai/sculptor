@@ -38,6 +38,7 @@ from sculptor.services.workspace_service.vcs.data_types import RevisionDiff
 from sculptor.services.workspace_service.vcs.errors import CheckoutFilesUnavailableError
 from sculptor.services.workspace_service.vcs.errors import InvalidCheckoutSpecError
 from sculptor.services.workspace_service.vcs.errors import InvalidRevisionError
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.errors import VcsCommandError
 from sculptor.services.workspace_service.vcs.git_cli import GitCli
 from sculptor.services.workspace_service.vcs.git_log_parsing import CommitFileStatus
@@ -627,7 +628,11 @@ class JjWorkspaceVcs(WorkspaceVcs):
         )
 
     def list_files(self, location: CheckoutLocation) -> list[str]:
-        """Every file in the snapshotted working copy; files jj refuses to snapshot are not in it."""
+        """Every file in the snapshotted working copy; files jj refuses to snapshot are not in it.
+
+        A repository this jj cannot read raises `JjUnsupportedRepositoryError`
+        rather than `CheckoutFilesUnavailableError`, since trying again cannot help.
+        """
         checkout = location.checkout_path
         try:
             working_copy = snapshot_working_copy(self._jj, checkout)
@@ -636,6 +641,8 @@ class JjWorkspaceVcs(WorkspaceVcs):
                 checkout,
                 snapshot=JjSnapshotPolicy.IGNORE_WORKING_COPY,
             )
+        except JjUnsupportedRepositoryError:
+            raise
         except VcsCommandError as e:
             raise CheckoutFilesUnavailableError(checkout, str(e)) from e
         return sorted(json.loads(line) for line in result.stdout.splitlines())

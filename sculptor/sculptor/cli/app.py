@@ -23,6 +23,7 @@ from sculptor import version as sculptor_version
 from sculptor.foundation.concurrency_group import ConcurrencyGroup
 from sculptor.foundation.log_utils import ensure_core_log_levels_configured
 from sculptor.services.dependency_management_service import DependencyManagementService
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.project_service.jj_workspace_refusal import ProjectInJjWorkspaceError
 from sculptor.services.project_service.jj_workspace_refusal import resolve_project_in_jj_workspace
 from sculptor.services.user_config.user_config import initialize_from_file
@@ -92,7 +93,13 @@ def _resolve_project_in_jj_workspace(project: Path | None) -> Path | None:
         return None
     with ConcurrencyGroup(name="resolve_project_in_jj_workspace") as concurrency_group:
         dependency_management_service = DependencyManagementService(concurrency_group=concurrency_group)
-        jj = build_vcs_runners(concurrency_group, dependency_management_service.resolve_binary_path).jj
+        jj = build_vcs_runners(
+            concurrency_group,
+            dependency_management_service.resolve_binary_path,
+            describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+                dependency_management_service
+            ),
+        ).jj
         try:
             return resolve_project_in_jj_workspace(project, jj, dependency_management_service)
         except ProjectInJjWorkspaceError as e:

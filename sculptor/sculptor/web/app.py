@@ -45,6 +45,7 @@ from fastapi import UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 from fastapi.responses import PlainTextResponse
 from fastapi.responses import StreamingResponse
 from fastapi.websockets import WebSocket
@@ -127,6 +128,7 @@ from sculptor.primitives.ids import create_user_id
 from sculptor.service_collections.service_collection import CompleteServiceCollection
 from sculptor.services.data_model_service.data_types import DataModelTransaction
 from sculptor.services.data_model_service.data_types import TaskAndDataModelTransaction
+from sculptor.services.dependency_management_service import DependencyManagementService
 from sculptor.services.dependency_management_service import InstallResult
 from sculptor.services.dependency_management_service import JjIdentityError
 from sculptor.services.git_repo_service.default_implementation import LocalReadOnlyGitRepo
@@ -136,6 +138,7 @@ from sculptor.services.git_repo_service.error_types import GitRepoNotFoundError
 from sculptor.services.git_repo_service.git_commands import run_git_command_local
 from sculptor.services.jj_availability import JjUnavailableError
 from sculptor.services.jj_availability import describe_jj_unavailability
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.pi_login_service import PiLoginMode
 from sculptor.services.pi_login_service import broadcast_pi_models_refresh
 from sculptor.services.pi_login_service import pi_login_terminal_id
@@ -191,7 +194,9 @@ from sculptor.services.workspace_service.vcs.checkout_layout import checkout_pat
 from sculptor.services.workspace_service.vcs.checkout_layout import is_isolated_checkout
 from sculptor.services.workspace_service.vcs.data_types import CheckoutLocation
 from sculptor.services.workspace_service.vcs.data_types import RefNameStatus
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.errors import VcsCommandError
+from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.services.workspace_service.vcs.jj_repo_queries import read_config_value
 from sculptor.services.workspace_service.vcs.vcs_runners import build_vcs_runners
 from sculptor.startup_checks import check_is_user_email_field_valid
@@ -534,6 +539,12 @@ async def irrecoverable_exception_handler(request: Request, exception: Exception
     raise exception
 
 
+@APP.exception_handler(JjUnsupportedRepositoryError)
+async def unsupported_jj_repository_exception_handler(request: Request, exception: Exception) -> JSONResponse:
+    """Answer 409 with the error's own message, which names Sculptor's jj and the fixes."""
+    return JSONResponse(status_code=409, content={"detail": str(exception)})
+
+
 # Add GZip middleware for compression
 # The signature for middleware classes defined by Starlette (_MiddlewareFactory.__call__) is wrong.
 APP.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -676,6 +687,19 @@ def _validate_workspace_creation_request(
             assert_never(unreachable)
 
 
+def _build_jj_cli(
+    concurrency_group: ConcurrencyGroup, dependency_management_service: DependencyManagementService
+) -> JjCli:
+    """A runner for the jj Sculptor resolves, wording a repository it cannot read as the workspace service's does."""
+    return build_vcs_runners(
+        concurrency_group,
+        dependency_management_service.resolve_binary_path,
+        describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+            dependency_management_service
+        ),
+    ).jj
+
+
 def _validate_jj_workspace_creation_request(
     services: CompleteServiceCollection,
     concurrency_group: ConcurrencyGroup,
@@ -683,11 +707,13 @@ def _validate_jj_workspace_creation_request(
     requested_branch_name: str | None,
 ) -> None:
     project_path = project.get_local_user_path()
-    jj = build_vcs_runners(concurrency_group, services.dependency_management_service.resolve_binary_path).jj
+    jj = _build_jj_cli(concurrency_group, services.dependency_management_service)
     try:
         facts = gather_jj_workspace_creation_facts(
             project, jj, services.dependency_management_service.probe_jj_readiness()
         )
+    except JjUnsupportedRepositoryError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except VcsCommandError as e:
         raise HTTPException(status_code=409, detail=f"The repository at {project_path} could not be read") from e
     jj_unavailability = describe_jj_unavailability(facts.jj_readiness)
@@ -1034,7 +1060,7 @@ def _read_user_name(
                 return ""
             return stdout.strip() if returncode == 0 else ""
         case WorkspaceInitializationStrategy.JJ_WORKSPACE:
-            jj = build_vcs_runners(concurrency_group, services.dependency_management_service.resolve_binary_path).jj
+            jj = _build_jj_cli(concurrency_group, services.dependency_management_service)
             try:
                 user_name = read_config_value(jj, project_path, "user.name", timeout=_PREVIEW_BRANCH_NAME_VCS_TIMEOUT)
             except VcsCommandError as e:
@@ -1249,6 +1275,8 @@ def _validate_target_change(
     vcs = services.workspace_service.get_workspace_vcs(workspace.initialization_strategy)
     try:
         candidates = vcs.list_target_candidates(project_path)
+    except JjUnsupportedRepositoryError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except VcsCommandError as e:
         raise HTTPException(status_code=409, detail=f"The repository at {project_path} could not be read") from e
     if target_branch not in candidates:
@@ -4659,7 +4687,7 @@ def _resolve_project_in_jj_workspace(request: Request, project_path: Path) -> Pa
     services = get_services_from_request_or_websocket(request)
     root_concurrency_group = get_root_concurrency_group(request)
     with root_concurrency_group.make_concurrency_group(name="resolve_project_in_jj_workspace") as concurrency_group:
-        jj = build_vcs_runners(concurrency_group, services.dependency_management_service.resolve_binary_path).jj
+        jj = _build_jj_cli(concurrency_group, services.dependency_management_service)
         try:
             return resolve_project_in_jj_workspace(project_path, jj, services.dependency_management_service)
         except ProjectInJjWorkspaceError as e:

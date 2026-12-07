@@ -24,6 +24,7 @@ import { sculptorSettingsAtom } from "../atoms/sculptorSettings";
 import { isAgentExtensionLoadingAllowedAtom, isExtensionsEnabledAtom } from "../atoms/userConfig";
 import { updateWorkspaceBranchAtom } from "../atoms/workspaceBranch";
 import { updateWorkspaceJjStatesAtom } from "../atoms/workspaceJjState";
+import { updateWorkspaceJjUnreadableRepositoriesAtom } from "../atoms/workspaceJjUnreadableRepository";
 import { updateWorkspacesAtom } from "../atoms/workspaces";
 import { appendSetupOutputChunkAtom } from "../atoms/workspaceSetupOutput";
 import { updateWorkspaceSetupStatusAtom } from "../atoms/workspaceSetupStatus";
@@ -115,6 +116,7 @@ export const useUnifiedStream = (): void => {
   const updateWorkspaceBranch = useSetAtom(updateWorkspaceBranchAtom);
   const updateWorkspaceTargetBranches = useSetAtom(updateWorkspaceTargetBranchesAtom);
   const updateWorkspaceJjStates = useSetAtom(updateWorkspaceJjStatesAtom);
+  const updateWorkspaceJjUnreadableRepositories = useSetAtom(updateWorkspaceJjUnreadableRepositoriesAtom);
   const updateProjectJjStates = useSetAtom(updateProjectJjStatesAtom);
   const updateWorkspaceSetupStatus = useSetAtom(updateWorkspaceSetupStatusAtom);
   const appendSetupOutputChunk = useSetAtom(appendSetupOutputChunkAtom);
@@ -225,6 +227,10 @@ export const useUnifiedStream = (): void => {
         updateWorkspaceJjStates(data.workspaceJjStateByWorkspaceId);
       }
 
+      if (data.workspaceJjUnreadableRepositoryByWorkspaceId) {
+        updateWorkspaceJjUnreadableRepositories(data.workspaceJjUnreadableRepositoryByWorkspaceId);
+      }
+
       if (data.projectJjStateByProjectId) {
         updateProjectJjStates(data.projectJjStateByProjectId);
       }
@@ -313,6 +319,7 @@ export const useUnifiedStream = (): void => {
       updateWorkspaceBranch,
       updateWorkspaceTargetBranches,
       updateWorkspaceJjStates,
+      updateWorkspaceJjUnreadableRepositories,
       updateProjectJjStates,
       updateWorkspaceSetupStatus,
       appendSetupOutputChunk,

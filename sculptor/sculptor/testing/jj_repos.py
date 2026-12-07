@@ -150,6 +150,11 @@ def make_workspace_stale(jj_binary: JjBinary, repo_path: Path, workspace_path: P
     run_jj(jj_binary, ("op", "restore", operation_before_snapshot), cwd=repo_path)
 
 
+def describe_unsupported_repository_in_tests() -> str:
+    """How a test's jj runner words a repository its jj cannot read, for a test that does not check the wording."""
+    return "This test's jj cannot read this repository."
+
+
 def give_repository_a_format_this_jj_does_not_support(repo_path: Path) -> None:
     """Name an operation store that this jj does not know in the repository's store `type` file.
 

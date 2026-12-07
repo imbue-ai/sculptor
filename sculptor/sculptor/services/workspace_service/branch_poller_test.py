@@ -33,6 +33,7 @@ from sculptor.services.workspace_service.branch_poller import WorkspaceBranchPol
 from sculptor.services.workspace_service.vcs.git_cli import GitCli
 from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.services.workspace_service.vcs.vcs_runners import VcsRunners
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.testing.local_git_repo import LocalGitRepo
 from sculptor.web.data_types import StreamingUpdateSourceTypes
 from sculptor.web.data_types import WorkspaceBranchInfo
@@ -101,7 +102,10 @@ def _build_poller(
     return WorkspaceBranchPoller(
         concurrency_group=cg,
         data_model_service=_FakeDataModelService(workspaces),  # type: ignore[arg-type]
-        vcs_runners=VcsRunners(git=git_cli, jj=JjCli(cg, lambda tool: None)),
+        vcs_runners=VcsRunners(
+            git=git_cli,
+            jj=JjCli(cg, lambda tool: None, describe_unsupported_repository=describe_unsupported_repository_in_tests),
+        ),
         resolve_working_dir=resolve_working_dir or (lambda workspace: working_dirs.get(workspace.object_id)),
         refresh_diff_on_branch_change=refresh_diff_on_branch_change,
     )

@@ -5,6 +5,7 @@ import { ElementIds } from "~/api";
 import { useWorkspacePageParams } from "~/common/hooks/navigation.ts";
 import { WorkspaceDrawer } from "~/components/mobile/WorkspaceDrawer.tsx";
 import { StaleWorkingCopyBanner } from "~/pages/workspace/workspaceChrome/StaleWorkingCopyBanner.tsx";
+import { UnreadableJjRepositoryBanner } from "~/pages/workspace/workspaceChrome/UnreadableJjRepositoryBanner.tsx";
 
 import { ChatPanelContent } from "../chat/ChatPanelContent.tsx";
 import { AgentSheet } from "./AgentSheet.tsx";
@@ -53,6 +54,7 @@ export const MobileWorkspaceShell = ({ agentID }: { agentID: string }): ReactEle
         onOpenReview={() => setOverlay("review")}
         onOpenTerminal={() => setOverlay("terminal")}
       />
+      <UnreadableJjRepositoryBanner workspaceId={workspaceID} />
       <StaleWorkingCopyBanner workspaceId={workspaceID} />
 
       <div className={styles.chatArea}>

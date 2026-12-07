@@ -22,6 +22,7 @@ import { SectionGrid } from "~/pages/workspace/layout/SectionGrid.tsx";
 import { AgentDeleteConfirmation } from "./AgentDeleteConfirmation.tsx";
 import { StaleWorkingCopyBanner } from "./StaleWorkingCopyBanner.tsx";
 import { TerminalCloseConfirmation } from "./TerminalCloseConfirmation.tsx";
+import { UnreadableJjRepositoryBanner } from "./UnreadableJjRepositoryBanner.tsx";
 import { WorkspaceHeader } from "./WorkspaceHeader.tsx";
 import styles from "./WorkspaceLayoutShell.module.scss";
 
@@ -52,7 +53,9 @@ export const WorkspaceLayoutShell = (): ReactElement => {
       <div className={styles.shell} data-active-workspace-id={activeWorkspaceId ?? ""}>
         {!isMaximized && <WorkspaceHeader />}
         {/* Shown even with a section maximized: jj records none of the files'
-            changes until the stale working copy is updated. */}
+            changes until the stale working copy is updated, and reads nothing
+            while it cannot read the repository. */}
+        {activeWorkspaceId !== null && <UnreadableJjRepositoryBanner workspaceId={activeWorkspaceId} />}
         {activeWorkspaceId !== null && <StaleWorkingCopyBanner workspaceId={activeWorkspaceId} />}
         <SectionGrid />
       </div>

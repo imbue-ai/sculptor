@@ -116,6 +116,15 @@ class WorkspaceJjStateInfo(SerializableModel):
         return self
 
 
+class WorkspaceJjUnreadableRepositoryInfo(SerializableModel):
+    """Why Sculptor's jj cannot read a jj workspace's repository, which a newer jj has changed, streamed to the frontend."""
+
+    workspace_id: WorkspaceID
+    explanation: str | None = Field(
+        description="Names Sculptor's jj and the fixes while it cannot read the repository; None once it can again"
+    )
+
+
 class PrApproval(SerializableModel):
     """A reviewer's approval status on a pull request."""
 
@@ -1392,6 +1401,7 @@ StreamingUpdateSourceTypes = (
     | WorkspaceBranchInfo
     | WorkspaceTargetBranchesInfo
     | WorkspaceJjStateInfo
+    | WorkspaceJjUnreadableRepositoryInfo
     | ProjectJjState
     | DependenciesStatus
     | WorkspaceSetupStatus

@@ -12,6 +12,7 @@ from sculptor.services.workspace_service.vcs.git_cli import GitCli
 from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjIsolatedEnv
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +44,11 @@ def jj_cli(
     test_root_concurrency_group: ConcurrencyGroup, jj_binary: JjBinary, jj_isolated_env: JjIsolatedEnv
 ) -> JjCli:
     """A runner for the pinned jj, with the developer's own jj and git config kept out."""
-    return JjCli(test_root_concurrency_group, lambda tool: str(jj_binary.path) if tool is Dependency.JJ else None)
+    return JjCli(
+        test_root_concurrency_group,
+        lambda tool: str(jj_binary.path) if tool is Dependency.JJ else None,
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
+    )
 
 
 @pytest.fixture
