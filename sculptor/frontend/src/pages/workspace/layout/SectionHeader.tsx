@@ -33,6 +33,7 @@ import {
   maximizedSectionAtom,
   recentlyClosedPanelIdsAtom,
 } from "~/pages/workspace/layout/atoms/transient.ts";
+import { useHorizontalWheelScroll } from "~/pages/workspace/layout/hooks/useHorizontalWheelScroll.ts";
 import type {
   PanelContextMenuAction,
   PanelContextMenuItem,
@@ -478,6 +479,8 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
   const isReorderWithin = useAtomValue(isReorderWithinSubSectionAtom(subSection));
   const setMaximizedSection = useSetAtom(maximizedSectionAtom);
   const isSidebarCollapsed = useAtomValue(sidebarCollapsedAtom);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useHorizontalWheelScroll(tabsRef);
 
   const section = toSection(subSection);
   // Per-section slice: a maximize flip re-renders only the affected headers.
@@ -514,7 +517,13 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
     >
       {/* The strip is a tablist for assistive tech; the drag ghost pill inside it is
           aria-hidden, so tabs are its only exposed children. */}
-      <div className={styles.tabs} role="tablist" aria-orientation="horizontal" data-section-tabs={subSection}>
+      <div
+        ref={tabsRef}
+        className={styles.tabs}
+        role="tablist"
+        aria-orientation="horizontal"
+        data-section-tabs={subSection}
+      >
         {displayedPanelIds.map((panelId, index) => {
           // A cross-section drag shows a non-draggable ghost here while the real
           // draggable stays in the source section; a within-section reorder keeps the
