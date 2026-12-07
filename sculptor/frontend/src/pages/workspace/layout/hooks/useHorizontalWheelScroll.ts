@@ -1,0 +1,22 @@
+import type { RefObject } from "react";
+import { useEffect } from "react";
+
+// A mouse wheel only scrolls vertically, so a horizontally scrolling strip under the
+// pointer would otherwise ignore it. This turns the wheel's vertical delta into a
+// horizontal scroll of the strip.
+export const useHorizontalWheelScroll = (scrollContainerRef: RefObject<HTMLElement | null>): void => {
+  useEffect(() => {
+    const element = scrollContainerRef.current;
+    if (element === null) {
+      return;
+    }
+
+    const handleWheel = (event: WheelEvent): void => {
+      event.preventDefault();
+      element.scrollLeft += event.deltaY;
+    };
+    // Non-passive so preventDefault can stop the vertical wheel from also scrolling an ancestor.
+    element.addEventListener("wheel", handleWheel, { passive: false });
+    return (): void => element.removeEventListener("wheel", handleWheel);
+  }, [scrollContainerRef]);
+};

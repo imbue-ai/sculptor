@@ -160,3 +160,39 @@ describe("SectionHeader keyboard activation", () => {
     expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("files");
   });
 });
+
+// jsdom has no layout, so give the strip the geometry of `contentWidth` px of tabs seen
+// through a `viewportWidth` px window, with scrollLeft clamped to that range like a browser's.
+const giveScrollGeometry = (element: HTMLElement, geometry: { contentWidth: number; viewportWidth: number }): void => {
+  const maxScrollLeft = Math.max(0, geometry.contentWidth - geometry.viewportWidth);
+  let scrollLeft = 0;
+  Object.defineProperty(element, "scrollWidth", { configurable: true, value: geometry.contentWidth });
+  Object.defineProperty(element, "clientWidth", { configurable: true, value: geometry.viewportWidth });
+  Object.defineProperty(element, "scrollLeft", {
+    configurable: true,
+    get: (): number => scrollLeft,
+    set: (value: number): void => {
+      scrollLeft = Math.min(Math.max(value, 0), maxScrollLeft);
+    },
+  });
+};
+
+// Returns the dispatched event so a test can check whether the strip consumed it.
+const wheelOver = (element: Element, init: WheelEventInit): WheelEvent => {
+  const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
+  element.dispatchEvent(event);
+  return event;
+};
+
+describe("SectionHeader wheel scrolling", () => {
+  it("scrolls an overflowing tab strip sideways when the wheel scrolls vertically", () => {
+    renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+
+    const event = wheelOver(screen.getByTestId(`${ElementIds.PANEL_TAB}-changes`), { deltaY: 120 });
+
+    expect(tablist.scrollLeft).toBe(120);
+    expect(event.defaultPrevented).toBe(true);
+  });
+});
