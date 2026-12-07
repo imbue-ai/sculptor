@@ -29,6 +29,7 @@ from sculptor.testing.jj_readiness import BLOCKERS_THAT_STOP_JJ_READING
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjIsolatedEnv
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.testing.jj_repos import run_jj
 from sculptor.testing.workspace_vcs import make_test_git_cli
 from sculptor.web.data_types import JjAvailable
@@ -84,7 +85,11 @@ class _Harness:
         self.poller = JjWorkspacePoller(
             concurrency_group=concurrency_group,
             read_workspaces=lambda: list(self.workspaces),
-            jj=JjCli(concurrency_group, lambda tool: str(wrapper) if tool is Dependency.JJ else None),
+            jj=JjCli(
+                concurrency_group,
+                lambda tool: str(wrapper) if tool is Dependency.JJ else None,
+                describe_unsupported_repository=describe_unsupported_repository_in_tests,
+            ),
             resolve_working_dir=self._resolve_working_dir,
             refresh_diff_on_working_copy_change=self.refreshed_diffs.append,
             stale_working_copies=self.stale_working_copies,
@@ -297,7 +302,11 @@ def test_every_offered_target_is_one_the_workspaces_vcs_accepts_as_a_target(
         "own",
     )
     vcs = JjWorkspaceVcs(
-        JjCli(test_root_concurrency_group, lambda tool: str(jj_binary.path) if tool is Dependency.JJ else None),
+        JjCli(
+            test_root_concurrency_group,
+            lambda tool: str(jj_binary.path) if tool is Dependency.JJ else None,
+            describe_unsupported_repository=describe_unsupported_repository_in_tests,
+        ),
         make_test_git_cli(test_root_concurrency_group),
         lambda: 10,
     )

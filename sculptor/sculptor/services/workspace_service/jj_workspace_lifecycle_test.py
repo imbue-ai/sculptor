@@ -3,6 +3,7 @@
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 import pytest
 
@@ -21,21 +22,27 @@ from sculptor.primitives.ids import RequestID
 from sculptor.primitives.ids import TaskID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
 from sculptor.services.jj_availability import JjUnavailableError
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
+from sculptor.services.jj_version import JJ_PINNED_VERSION
 from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.services.workspace_service.environment_manager import (
     default_implementation as environment_manager_default_implementation,
 )
 from sculptor.services.workspace_service.environment_manager.environments import local_environment
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.testing.jj_repos import JJ_TEST_USER_EMAIL
 from sculptor.testing.jj_repos import JJ_TEST_USER_NAME
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import run_jj
 from sculptor.testing.sculptor_folder import isolated_sculptor_folder  # noqa: F401
 from sculptor.utils.build import get_jj_bin_dir
 from sculptor.utils.build import link_jj_bin
 from sculptor.utils.shutdown import GLOBAL_SHUTDOWN_EVENT
+
+_AgentStartErrorT = TypeVar("_AgentStartErrorT", bound=Exception)
 
 
 @pytest.fixture
@@ -259,17 +266,18 @@ def _read_latest_operation_id(jj_binary: JjBinary, repo_path: Path) -> str:
     )
 
 
-def _start_agent_while_jj_is_unavailable(
+def _start_agent_failing_with(
+    error_type: type[_AgentStartErrorT],
     test_service_collection: CompleteServiceCollection,
     project: Project,
     workspace: Workspace,
     concurrency_group: ConcurrencyGroup,
-) -> JjUnavailableError:
+) -> _AgentStartErrorT:
     """The error an agent start fails with, unwrapped from its concurrency group as the agent runner unwraps it."""
     with pytest.raises(ConcurrencyExceptionGroup) as raised:
         _start_first_agent(test_service_collection, project, workspace, concurrency_group)
     (error,) = raised.value.exceptions
-    assert isinstance(error, JjUnavailableError)
+    assert isinstance(error, error_type)
     return error
 
 
@@ -308,8 +316,8 @@ def test_resuming_a_jj_workspace_while_jj_is_unavailable_says_why_and_changes_no
     environment_id_before = _read_environment_id(test_service_collection, workspace)
     make_jj_unavailable(monkeypatch, tmp_path)
 
-    error = _start_agent_while_jj_is_unavailable(
-        test_service_collection, jj_project, workspace, test_root_concurrency_group
+    error = _start_agent_failing_with(
+        JjUnavailableError, test_service_collection, jj_project, workspace, test_root_concurrency_group
     )
 
     assert str(error).startswith(expected_reason)
@@ -336,8 +344,8 @@ def test_a_first_agent_start_while_jj_is_unavailable_creates_nothing_until_jj_is
     workspace = _create_jj_workspace(test_service_collection, jj_project, source_branch=None)
     _uninstall_jj(monkeypatch, tmp_path)
 
-    error = _start_agent_while_jj_is_unavailable(
-        test_service_collection, jj_project, workspace, test_root_concurrency_group
+    error = _start_agent_failing_with(
+        JjUnavailableError, test_service_collection, jj_project, workspace, test_root_concurrency_group
     )
 
     assert str(error).startswith("jj is not installed")
@@ -350,6 +358,27 @@ def test_a_first_agent_start_while_jj_is_unavailable_creates_nothing_until_jj_is
     checkout = _start_first_agent(test_service_collection, jj_project, workspace, test_root_concurrency_group)
 
     assert (checkout / ".jj" / "repo").is_file()
+
+
+def test_a_first_agent_start_in_a_repository_a_newer_jj_changed_names_sculptors_jj_and_the_fixes(
+    jj_colocated_repo: JjColocatedRepo,
+    jj_project: Project,
+    test_service_collection: CompleteServiceCollection,
+    test_root_concurrency_group: ConcurrencyGroup,
+) -> None:
+    workspace = _create_jj_workspace(test_service_collection, jj_project, source_branch=None)
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    error = _start_agent_failing_with(
+        JjUnsupportedRepositoryError, test_service_collection, jj_project, workspace, test_root_concurrency_group
+    )
+
+    # The agent panel shows an agent's failure by the error's first argument.
+    message = error.args[0]
+    assert message == describe_unsupported_repository_from_status(
+        test_service_collection.dependency_management_service
+    )
+    assert message.startswith(f"Sculptor's jj {JJ_PINNED_VERSION} cannot read this repository")
 
 
 def test_starting_an_agent_in_a_jj_workspace_points_jj_bin_at_the_jj_readiness_accepted(
@@ -381,8 +410,8 @@ def test_an_agent_start_while_jj_is_unavailable_stops_at_the_gate_and_leaves_jj_
     _start_first_agent(test_service_collection, jj_project, workspace, test_root_concurrency_group)
     _point_jj_at_a_broken_binary(monkeypatch, tmp_path)
 
-    error = _start_agent_while_jj_is_unavailable(
-        test_service_collection, jj_project, workspace, test_root_concurrency_group
+    error = _start_agent_failing_with(
+        JjUnavailableError, test_service_collection, jj_project, workspace, test_root_concurrency_group
     )
 
     assert str(error).startswith("jj cannot run")

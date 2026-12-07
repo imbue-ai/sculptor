@@ -16,6 +16,7 @@ from sculptor.services.workspace_service.vcs.jj_workspace_scan import scan_jj_wo
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjIsolatedEnv
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
 
@@ -44,7 +45,11 @@ def counting_jj(
         f'#!/bin/bash\necho "$*" >> {shlex.quote(str(invocation_log))}\nexec {shlex.quote(str(jj_binary.path))} "$@"\n'
     )
     wrapper.chmod(0o755)
-    cli = JjCli(test_root_concurrency_group, lambda tool: str(wrapper) if tool is Dependency.JJ else None)
+    cli = JjCli(
+        test_root_concurrency_group,
+        lambda tool: str(wrapper) if tool is Dependency.JJ else None,
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
+    )
     return _CountingJj(cli, invocation_log)
 
 

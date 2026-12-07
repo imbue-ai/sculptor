@@ -26,6 +26,7 @@ from sculptor.primitives.ids import TaskID
 from sculptor.primitives.ids import WorkspaceID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
 from sculptor.services.jj_availability import describe_jj_unavailability
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.jj_version import JJ_MINIMUM_GIT_VERSION
 from sculptor.services.user_config.user_config import get_default_user_config_instance
 from sculptor.services.user_config.user_config import get_user_config_instance
@@ -40,6 +41,7 @@ from sculptor.services.workspace_service.vcs.data_types import BranchDeletionPol
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjIsolatedEnv
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import run_jj
 from sculptor.testing.sculptor_folder import isolated_sculptor_folder  # noqa: F401
 from sculptor.utils.build import get_jj_bin_dir
@@ -513,6 +515,31 @@ def test_deleting_a_jj_workspace_forgets_it_and_applies_the_deletion_policy_to_i
     assert str(workspace_id) not in _list_jj_workspace_names(jj_binary, jj_colocated_repo.path)
     assert not workspace_config_directory.exists()
     assert ("feature" in _list_local_bookmark_names(jj_binary, jj_colocated_repo.path)) == is_bookmark_kept
+
+
+def test_deleting_a_jj_workspace_whose_repository_a_newer_jj_changed_logs_sculptors_jj_and_the_fixes(
+    client: TestClient,
+    jj_colocated_repo: JjColocatedRepo,
+    jj_project: Project,
+    test_services: CompleteServiceCollection,
+    test_root_concurrency_group: ConcurrencyGroup,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    workspace_id, checkout = _create_jj_workspace_with_checkout(
+        client, jj_project, test_services, test_root_concurrency_group
+    )
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+    signalling_manager = _signal_environment_teardowns(test_services)
+
+    response = client.delete(f"/api/v1/workspaces/{workspace_id}")
+
+    assert response.status_code == 200, response.text
+    assert signalling_manager._teardown_done.wait(timeout=30.0), "environment teardown never ran"
+    assert not checkout.exists()
+    # Deleting shows the user nothing, so the log is where the reason goes. The file log
+    # blanks each record's message for the handlers after it, so the test reads stderr's.
+    explanation = describe_unsupported_repository_from_status(test_services.dependency_management_service)
+    assert f"Failed to forget jj workspace {workspace_id}: {explanation}" in capfd.readouterr().err
 
 
 def test_turning_the_repository_switch_off_keeps_its_jj_workspaces_working_and_makes_new_workspaces_git(

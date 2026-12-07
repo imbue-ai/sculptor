@@ -237,6 +237,10 @@ class AgentExecutionEnvironment(Protocol):
         """
         ...
 
+    def describe_unsupported_jj_repository(self) -> str:
+        """Why the jj `get_tool_binary_path` resolves cannot read a repository a newer jj has changed, and the fixes."""
+        ...
+
     def get_system_prompt(self) -> str | None:
         """Get the environment-specific system prompt content.
 

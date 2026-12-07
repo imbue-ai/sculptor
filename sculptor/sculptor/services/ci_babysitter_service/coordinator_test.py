@@ -71,6 +71,7 @@ from sculptor.services.workspace_service.vcs.vcs_runners import build_vcs_runner
 from sculptor.state.messages import ChatInputUserMessage
 from sculptor.state.messages import LLMModel
 from sculptor.state.messages import Message
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.web.data_types import WorkspaceJjStateInfo
 from sculptor.web.derived import PrStatusInfo
 from sculptor.web.pr_polling_service import PrPollingService
@@ -544,7 +545,11 @@ def _build_coordinator(
         concurrency_group=concurrency_group,
         data_model_service=data_model_service,
         workspace_service=workspace_service,
-        vcs_runners=build_vcs_runners(concurrency_group, lambda tool: None),
+        vcs_runners=build_vcs_runners(
+            concurrency_group,
+            lambda tool: None,
+            describe_unsupported_jj_repository=describe_unsupported_repository_in_tests,
+        ),
     )
     coordinator = CIBabysitterCoordinator(
         concurrency_group=concurrency_group,

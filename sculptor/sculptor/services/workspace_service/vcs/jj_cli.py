@@ -11,6 +11,7 @@ merges concurrent operations itself.
 import re
 from enum import StrEnum
 from pathlib import Path
+from typing import Callable
 from typing import Mapping
 from typing import Sequence
 from typing import assert_never
@@ -48,17 +49,25 @@ class JjSnapshotPolicy(StrEnum):
 
 
 class JjCli:
-    """Runs jj with the user's configured binary."""
+    """Runs jj with the user's configured binary.
+
+    `describe_unsupported_repository` words, for the user, why this jj cannot
+    read a repository in a format it does not support; it becomes the message of
+    every `JjUnsupportedRepositoryError` this runner raises.
+    """
 
     def __init__(
         self,
         concurrency_group: ConcurrencyGroup,
         resolve_binary: BinaryResolver,
         read_env_overrides: EnvOverridesReader = read_no_env_overrides,
+        *,
+        describe_unsupported_repository: Callable[[], str],
     ) -> None:
         self._concurrency_group = concurrency_group
         self._resolve_binary_path = resolve_binary
         self._read_env_overrides = read_env_overrides
+        self._describe_unsupported_repository = describe_unsupported_repository
 
     def run(
         self,
@@ -76,8 +85,9 @@ class JjCli:
         With `is_checked`, a non-zero exit raises `VcsCommandExitError`; without it,
         the result is returned whatever its exit code. A stale working copy raises
         `JjWorkingCopyStaleError` either way, and a repository in a format this jj
-        does not support raises `JjUnsupportedRepositoryError`. `config_overrides`
-        become `--config` options for this command only.
+        does not support raises `JjUnsupportedRepositoryError`, worded by
+        `describe_unsupported_repository`. `config_overrides` become `--config`
+        options for this command only.
         """
         global_options = ["-R", str(repo_dir), *_snapshot_options(snapshot), *_config_options(config_overrides)]
         return self._run([*global_options, *arguments], repo_dir, is_checked, timeout, extra_env)
@@ -140,7 +150,7 @@ class JjCli:
             )
         if result.returncode != 0 and _UNSUPPORTED_REPOSITORY_MESSAGE in result.stderr:
             raise JjUnsupportedRepositoryError(
-                f"jj does not support the format of the repository in {cwd}: {command}\nstderr: {result.stderr}",
+                self._describe_unsupported_repository(),
                 command=command,
                 returncode=result.returncode,
                 stdout=result.stdout,

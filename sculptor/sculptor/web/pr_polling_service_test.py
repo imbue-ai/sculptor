@@ -31,6 +31,7 @@ from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.services.workspace_service.vcs.vcs_runners import VcsRunners
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.testing.jj_repos import make_github_looking_origin
 from sculptor.testing.jj_repos import run_jj
 from sculptor.testing.sculptor_folder import isolated_sculptor_folder  # noqa: F401
@@ -184,7 +185,11 @@ def _make_service_with_git(
     concurrency_group: ConcurrencyGroup, git_cli: GitCli, jj_binary_path: Path | None = None
 ) -> PrPollingService:
     svc = _make_service()
-    jj = JjCli(concurrency_group, lambda tool: None if jj_binary_path is None else str(jj_binary_path))
+    jj = JjCli(
+        concurrency_group,
+        lambda tool: None if jj_binary_path is None else str(jj_binary_path),
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
+    )
     svc._runners = VcsRunners(git=git_cli, jj=jj)
     object.__setattr__(svc, "concurrency_group", concurrency_group)
     return svc
@@ -449,7 +454,12 @@ def _raise_unexpected_resolver_error(tool: Dependency) -> str | None:
 
 def _make_service_whose_jj_fails_unexpectedly(concurrency_group: ConcurrencyGroup) -> PrPollingService:
     svc = _make_service_with_git(concurrency_group, _make_git_cli(concurrency_group, None))
-    svc._runners = VcsRunners(git=svc._runners.git, jj=JjCli(concurrency_group, _raise_unexpected_resolver_error))
+    jj = JjCli(
+        concurrency_group,
+        _raise_unexpected_resolver_error,
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
+    )
+    svc._runners = VcsRunners(git=svc._runners.git, jj=jj)
     return svc
 
 

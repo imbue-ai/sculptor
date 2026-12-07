@@ -17,6 +17,7 @@ from sculptor.testing.jj_repos import JJ_TEST_USER_NAME
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjIsolatedEnv
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.testing.jj_repos import run_jj
 from sculptor.web.data_types import JjAvailable
 from sculptor.web.data_types import JjBlocker
@@ -43,7 +44,11 @@ def runners(test_root_concurrency_group: ConcurrencyGroup, jj_binary: JjBinary) 
             return git_path
         return None
 
-    return build_vcs_runners(test_root_concurrency_group, resolve_binary)
+    return build_vcs_runners(
+        test_root_concurrency_group,
+        resolve_binary,
+        describe_unsupported_jj_repository=describe_unsupported_repository_in_tests,
+    )
 
 
 @pytest.fixture

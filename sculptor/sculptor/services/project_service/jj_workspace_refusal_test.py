@@ -6,6 +6,7 @@ import pytest
 from sculptor.config.user_config import UserConfig
 from sculptor.foundation.concurrency_group import ConcurrencyGroup
 from sculptor.services.dependency_management_service import DependencyManagementService
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.project_service.jj_workspace_refusal import JjUnusableForProjectError
 from sculptor.services.project_service.jj_workspace_refusal import ProjectInJjWorkspaceError
 from sculptor.services.project_service.jj_workspace_refusal import resolve_project_in_jj_workspace
@@ -36,7 +37,13 @@ def jj_found_nowhere(silly_global_config: UserConfig) -> Iterator[None]:
 
 
 def _make_jj(concurrency_group: ConcurrencyGroup, dependency_management_service: DependencyManagementService) -> JjCli:
-    return build_vcs_runners(concurrency_group, dependency_management_service.resolve_binary_path).jj
+    return build_vcs_runners(
+        concurrency_group,
+        dependency_management_service.resolve_binary_path,
+        describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+            dependency_management_service
+        ),
+    ).jj
 
 
 @pytest.fixture

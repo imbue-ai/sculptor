@@ -28,6 +28,7 @@ from sculptor.interfaces.environments.base import STATE_DIRECTORY
 from sculptor.interfaces.environments.base import TASKS_SUBDIRECTORY
 from sculptor.primitives.ids import TaskID
 from sculptor.services.dependency_management_service import DependencyManagementService
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.workspace_service.vcs.data_types import AgentVcsEnvironment
 
 if TYPE_CHECKING:
@@ -233,6 +234,9 @@ class LocalAgentExecutionEnvironment(AgentExecutionEnvironment):
     def get_tool_binary_path(self, tool: Dependency) -> str | None:
         """Resolve the path to a tool binary."""
         return self._dependency_management_service.resolve_binary_path(tool)
+
+    def describe_unsupported_jj_repository(self) -> str:
+        return describe_unsupported_repository_from_status(self._dependency_management_service)
 
     def get_system_prompt(self) -> str | None:
         """Get the environment-specific system prompt content."""

@@ -5,6 +5,7 @@ from sculptor.config.settings import SculptorSettings
 from sculptor.foundation.concurrency_group import ConcurrencyGroup
 from sculptor.services.btw_service.api import BtwService
 from sculptor.services.ci_babysitter_service.coordinator import CIBabysitterCoordinator
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.pi_login_service import PiLoginService
 from sculptor.services.project_jj_state_service.project_jj_state_service import ProjectJjStateService
 from sculptor.services.task_service.data_types import TaskServiceCollection
@@ -51,7 +52,11 @@ def get_services(
         data_model_service=services.data_model_service,
         workspace_service=services.workspace_service,
         vcs_runners=build_vcs_runners(
-            pr_polling_concurrency_group, services.dependency_management_service.resolve_binary_path
+            pr_polling_concurrency_group,
+            services.dependency_management_service.resolve_binary_path,
+            describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+                services.dependency_management_service
+            ),
         ),
     )
     btw_service = BtwService(concurrency_group=concurrency_group.make_concurrency_group("btw_service"))
@@ -75,7 +80,11 @@ def get_services(
         project_service=services.project_service,
         dependency_management_service=services.dependency_management_service,
         vcs_runners=build_vcs_runners(
-            project_jj_state_concurrency_group, services.dependency_management_service.resolve_binary_path
+            project_jj_state_concurrency_group,
+            services.dependency_management_service.resolve_binary_path,
+            describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+                services.dependency_management_service
+            ),
         ),
     )
     return CompleteServiceCollection(

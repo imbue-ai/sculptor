@@ -13,7 +13,9 @@ from sculptor.services.workspace_service.vcs.jj_cli import JjSnapshotPolicy
 from sculptor.services.workspace_service.vcs.jj_cli import parse_refused_snapshot_files
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
+from sculptor.testing.jj_repos import JjIsolatedEnv
 from sculptor.testing.jj_repos import JjWorkspace
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
@@ -37,7 +39,11 @@ def _write_script(path: Path, body: str) -> Path:
 
 
 def _jj_cli_running(concurrency_group: ConcurrencyGroup, binary: Path) -> JjCli:
-    return JjCli(concurrency_group, lambda tool: str(binary))
+    return JjCli(
+        concurrency_group,
+        lambda tool: str(binary),
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
+    )
 
 
 def _count_operations(jj_binary: JjBinary, repo_dir: Path) -> int:
@@ -170,6 +176,26 @@ def test_a_repository_in_a_format_this_jj_does_not_support_raises_even_when_unch
     assert "Unsupported operation backend type 'a_newer_op_store'" in error_info.value.stderr
 
 
+def test_a_repository_in_a_format_this_jj_does_not_support_is_described_as_the_runner_was_told_to(
+    test_root_concurrency_group: ConcurrencyGroup,
+    jj_binary: JjBinary,
+    jj_isolated_env: JjIsolatedEnv,
+    jj_colocated_repo: JjColocatedRepo,
+) -> None:
+    jj = JjCli(
+        test_root_concurrency_group,
+        lambda tool: str(jj_binary.path),
+        describe_unsupported_repository=lambda: "Sculptor's jj cannot read this repository.",
+    )
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    with pytest.raises(JjUnsupportedRepositoryError) as error_info:
+        jj.run(["git", "root"], jj_colocated_repo.path, snapshot=JjSnapshotPolicy.IGNORE_WORKING_COPY)
+
+    assert str(error_info.value) == "Sculptor's jj cannot read this repository."
+    assert "Unsupported operation backend type 'a_newer_op_store'" in error_info.value.stderr
+
+
 def test_parse_refused_snapshot_files_reads_jj_warning_into_path_and_message() -> None:
     assert parse_refused_snapshot_files(_REFUSED_SNAPSHOT_STDERR) == {
         "sub/a: b c.bin": "4.9KiB (5000 bytes); the maximum size allowed is 1.0KiB (1024 bytes)",
@@ -211,7 +237,11 @@ def test_a_real_refused_file_is_reported_relative_to_the_workspace_root(
 def test_a_resolver_that_returns_none_raises_vcs_binary_not_found(
     test_root_concurrency_group: ConcurrencyGroup, tmp_path: Path
 ) -> None:
-    jj = JjCli(test_root_concurrency_group, lambda tool: None)
+    jj = JjCli(
+        test_root_concurrency_group,
+        lambda tool: None,
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
+    )
 
     with pytest.raises(VcsBinaryNotFoundError):
         jj.run(["status"], tmp_path, snapshot=JjSnapshotPolicy.IGNORE_WORKING_COPY)
@@ -246,6 +276,7 @@ def test_env_overrides_reach_jj_and_a_call_extra_env_wins_over_them(
         test_root_concurrency_group,
         lambda tool: str(fake_jj),
         lambda: {"SCTEST_FROM_OVERRIDES": "override", "SCTEST_SHARED": "override"},
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
     )
 
     result = jj.run(

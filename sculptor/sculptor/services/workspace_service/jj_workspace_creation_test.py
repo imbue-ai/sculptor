@@ -24,6 +24,7 @@ from sculptor.testing.jj_repos import JJ_TEST_USER_NAME
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjIsolatedEnv
+from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
 from sculptor.web.data_types import JjAvailable
 from sculptor.web.data_types import JjBlocker
 from sculptor.web.data_types import JjIdentity
@@ -67,6 +68,7 @@ def _make_jj_cli(concurrency_group: ConcurrencyGroup, jj_binary_path: Path | Non
     return JjCli(
         concurrency_group,
         lambda tool: str(jj_binary_path) if tool is Dependency.JJ and jj_binary_path is not None else None,
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
     )
 
 

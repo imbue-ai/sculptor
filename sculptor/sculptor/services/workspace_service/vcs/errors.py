@@ -41,6 +41,8 @@ class JjUnsupportedRepositoryError(VcsCommandExitError):
 
     Raised whether or not the command was checked: every command that loads the
     repository fails this way, so no exit code means what its caller expects of it.
+    Its message is the one the user sees, naming the fixes; jj's own error is in
+    `stderr`.
     """
 
 

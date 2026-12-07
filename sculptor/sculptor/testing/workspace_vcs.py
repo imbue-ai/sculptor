@@ -4,6 +4,7 @@ from sculptor.database.workspace_enums import GitInitializationStrategy
 from sculptor.database.workspace_enums import WorkspaceInitializationStrategy
 from sculptor.foundation.concurrency_group import ConcurrencyGroup
 from sculptor.services.dependency_management_service import DependencyManagementService
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.user_config.user_config import read_jj_snapshot_max_new_file_size_mib
 from sculptor.services.workspace_service.vcs.git_cli import GitCli
 from sculptor.services.workspace_service.vcs.interfaces import WorkspaceVcs
@@ -17,7 +18,13 @@ def _make_test_vcs_runners(concurrency_group: ConcurrencyGroup) -> VcsRunners:
     dependency_management_service = DependencyManagementService(
         concurrency_group=concurrency_group.make_concurrency_group("dependency_management_service"),
     )
-    return build_vcs_runners(concurrency_group, dependency_management_service.resolve_binary_path)
+    return build_vcs_runners(
+        concurrency_group,
+        dependency_management_service.resolve_binary_path,
+        describe_unsupported_jj_repository=lambda: describe_unsupported_repository_from_status(
+            dependency_management_service
+        ),
+    )
 
 
 def make_test_git_cli(concurrency_group: ConcurrencyGroup) -> GitCli:

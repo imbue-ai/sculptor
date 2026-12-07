@@ -89,6 +89,15 @@ def describe_unsupported_repository(sculptor_jj_version: str | None, login_shell
     )
 
 
+def describe_unsupported_repository_from_status(dependency_management_service: DependencyManagementService) -> str:
+    """`describe_unsupported_repository` for the jj versions in the dependency service's last status.
+
+    Sculptor's jj runners word every repository they cannot read with this.
+    """
+    status = dependency_management_service.get_status()
+    return describe_unsupported_repository(status.jj.version, status.login_shell_jj)
+
+
 def can_jj_read(readiness: JjReadiness) -> TypeIs[JjAvailable | JjUnsupportedGit | JjNoIdentity]:
     """Whether Sculptor's jj can still read a repository while `readiness` holds.
 
