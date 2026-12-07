@@ -30,6 +30,7 @@ from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjIsolatedEnv
 from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import run_jj
 from sculptor.testing.workspace_vcs import make_test_git_cli
 from sculptor.web.data_types import JjAvailable
@@ -37,6 +38,7 @@ from sculptor.web.data_types import JjIdentity
 from sculptor.web.data_types import JjReadiness
 from sculptor.web.data_types import StreamingUpdateSourceTypes
 from sculptor.web.data_types import WorkspaceJjStateInfo
+from sculptor.web.data_types import WorkspaceJjUnreadableRepositoryInfo
 from sculptor.web.data_types import WorkspaceTargetBranchesInfo
 
 _TARGET = "main@origin"
@@ -134,6 +136,12 @@ def _states(items: list[StreamingUpdateSourceTypes]) -> list[WorkspaceJjStateInf
 
 def _targets(items: list[StreamingUpdateSourceTypes]) -> list[WorkspaceTargetBranchesInfo]:
     return [item for item in items if isinstance(item, WorkspaceTargetBranchesInfo)]
+
+
+def _unreadable_repository_explanations(items: list[StreamingUpdateSourceTypes]) -> dict[WorkspaceID, str | None]:
+    return {
+        item.workspace_id: item.explanation for item in items if isinstance(item, WorkspaceJjUnreadableRepositoryInfo)
+    }
 
 
 @pytest.fixture
@@ -467,3 +475,45 @@ def test_a_new_observer_is_backfilled_with_the_current_state(harness: _Harness) 
         backfilled.append(late_observer.get_nowait())
     assert [state.workspace_id for state in _states(backfilled)] == [workspace.object_id]
     assert [targets.workspace_id for targets in _targets(backfilled)] == [workspace.object_id]
+
+
+def test_a_repository_a_newer_jj_changed_is_explained_on_each_of_its_workspaces_until_jj_reads_it_again(
+    harness: _Harness,
+) -> None:
+    first, _ = harness.add_workspace()
+    second, _ = harness.add_workspace()
+    operation_store_type = harness.repo.path / ".jj" / "repo" / "op_store" / "type"
+    supported_format = operation_store_type.read_text()
+    give_repository_a_format_this_jj_does_not_support(harness.repo.path)
+
+    with expect_exact_logged_errors(["jj workspace scan is skipping"]):
+        while_unreadable = harness.scan()
+        while_still_unreadable = harness.scan()
+    operation_store_type.write_text(supported_format)
+    once_readable = harness.scan()
+
+    explanation = describe_unsupported_repository_in_tests()
+    assert _unreadable_repository_explanations(while_unreadable) == {
+        first.object_id: explanation,
+        second.object_id: explanation,
+    }
+    assert _unreadable_repository_explanations(while_still_unreadable) == {}
+    assert _unreadable_repository_explanations(once_readable) == {first.object_id: None, second.object_id: None}
+    assert {state.workspace_id for state in _states(once_readable)} == {first.object_id, second.object_id}
+
+
+def test_a_new_observer_is_backfilled_with_why_a_workspaces_repository_cannot_be_read(harness: _Harness) -> None:
+    workspace, _ = harness.add_workspace()
+    give_repository_a_format_this_jj_does_not_support(harness.repo.path)
+    with expect_exact_logged_errors(["jj workspace scan is skipping"]):
+        harness.scan()
+    late_observer: Queue[StreamingUpdateSourceTypes] = Queue()
+
+    harness.poller.add_observer(late_observer)
+
+    backfilled: list[StreamingUpdateSourceTypes] = []
+    while not late_observer.empty():
+        backfilled.append(late_observer.get_nowait())
+    assert _unreadable_repository_explanations(backfilled) == {
+        workspace.object_id: describe_unsupported_repository_in_tests()
+    }

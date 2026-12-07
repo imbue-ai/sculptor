@@ -25,6 +25,7 @@ from sculptor.web.data_types import StreamingUpdateSourceTypes
 from sculptor.web.data_types import UserUpdateSourceTypes
 from sculptor.web.data_types import WorkspaceBranchInfo
 from sculptor.web.data_types import WorkspaceJjStateInfo
+from sculptor.web.data_types import WorkspaceJjUnreadableRepositoryInfo
 from sculptor.web.derived import TaskUpdate
 from sculptor.web.pr_polling_service import PrPollingService
 from sculptor.web.streams import LEGACY_SETUP_PLACEHOLDER_BYTES
@@ -217,7 +218,10 @@ def test_convert_keys_jj_states_by_their_workspace_and_project() -> None:
         colocation_error=None,
         creates_jj_workspaces=True,
     )
-    all_data: list[StreamingUpdateSourceTypes | None] = [workspace_jj_state, project_jj_state]
+    unreadable_repository = WorkspaceJjUnreadableRepositoryInfo(
+        workspace_id=workspace_id, explanation="Sculptor's jj cannot read this repository."
+    )
+    all_data: list[StreamingUpdateSourceTypes | None] = [workspace_jj_state, project_jj_state, unreadable_repository]
 
     update = _convert_to_streaming_update(
         all_data=all_data,
@@ -230,6 +234,7 @@ def test_convert_keys_jj_states_by_their_workspace_and_project() -> None:
 
     assert update.workspace_jj_state_by_workspace_id == {workspace_id: workspace_jj_state}
     assert update.project_jj_state_by_project_id == {project_id: project_jj_state}
+    assert update.workspace_jj_unreadable_repository_by_workspace_id == {workspace_id: unreadable_repository}
 
 
 def _make_task_update(task_id: TaskID, workflow_task_states: dict[str, WorkflowTaskState]) -> TaskUpdate:

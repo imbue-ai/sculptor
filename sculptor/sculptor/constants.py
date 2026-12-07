@@ -987,6 +987,9 @@ class ElementIDs(StrEnum):
     JJ_UNBOOKMARKED_MARKER = "JJ_UNBOOKMARKED_MARKER"
     JJ_STALE_BANNER = "JJ_STALE_BANNER"
     JJ_UPDATE_STALE_BUTTON = "JJ_UPDATE_STALE_BUTTON"
+    # The banner saying why Sculptor's jj cannot read a workspace's repository, and its link to the fix
+    JJ_UNREADABLE_REPOSITORY_BANNER = "JJ_UNREADABLE_REPOSITORY_BANNER"
+    JJ_UNREADABLE_REPOSITORY_SETTINGS_LINK = "JJ_UNREADABLE_REPOSITORY_SETTINGS_LINK"
     # The Changes panel's list of new files jj left out of the working copy, and each file in it
     JJ_LEFT_OUT_FILES_BANNER = "JJ_LEFT_OUT_FILES_BANNER"
     JJ_LEFT_OUT_FILE = "JJ_LEFT_OUT_FILE"
