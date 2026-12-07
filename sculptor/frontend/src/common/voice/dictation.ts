@@ -82,6 +82,7 @@ export type Dictation = {
   stop: () => Promise<void>;
   /** Release the microphone and drop every word that is not final; the final words stay. */
   cancel: () => Promise<void>;
+  /** Run the held words again: `stopping` until they land, then idle; failing again holds them anew. */
   retryHeld: () => void;
   discardHeld: () => void;
   /** The surface is going away: release the microphone and drop what is unfinished, silently. The page's speech
@@ -160,6 +161,9 @@ export const createDictation = (inputs: { events: DictationEvents; deps: Dictati
   // The turn whose hypothesis the tail shows, so a turn's late words replace its own tail and no other's.
   let tentativeOwner: StreamingTurn | undefined;
   let pendingFinalize: Promise<void> | undefined;
+  // The commits and finalizes whose words have yet to land or be given up: a Retry is over once those it ran have
+  // settled.
+  const unlanded = new Set<Promise<void>>();
   // Bumped by cancel and dispose, so nothing from before them lands.
   let runId = 0;
   let lastPreviewAt = 0;
@@ -185,6 +189,13 @@ export const createDictation = (inputs: { events: DictationEvents; deps: Dictati
     events.onTentativeWords(words);
   };
 
+  const untilLanded = (work: Promise<void>): Promise<void> => {
+    unlanded.add(work);
+    const forget = (): void => void unlanded.delete(work);
+    void work.then(forget, forget);
+    return work;
+  };
+
   const clearTentativeOf = (turn: StreamingTurn): void => {
     if (tentativeOwner === turn) {
       tentativeOwner = undefined;
@@ -195,26 +206,31 @@ export const createDictation = (inputs: { events: DictationEvents; deps: Dictati
   const scheduler = new TranscriptionScheduler({
     transcribe: deps.transcribe,
     onHeld: (): void => {
-      // The words wait, in order, for Retry or Discard; meanwhile nothing more is heard.
+      // The words wait, in order, for Retry or Discard; meanwhile nothing more is heard. The tail goes too: its
+      // words are among those held, and would land twice.
       void releaseDetector();
       activeTurn = undefined;
+      tentativeOwner = undefined;
+      events.onTentativeWords("");
       setState("idle");
       events.onProblem(HELD_WORDS_PROBLEM);
     },
   });
 
   const commitChunk = (turn: StreamingTurn, audio: Float32Array, run: number): Promise<void> =>
-    scheduler.commit(audio).then(
-      (text) => {
-        if (runId !== run) return;
-        const added = turn.commitText(text);
-        // A slice emptied the window's hypothesis with it; the next preview refills the tail.
-        if (turn === activeTurn) showTentative(turn, turn.tentativeText);
-        else clearTentativeOf(turn);
-        if (added !== "") events.onFinalWords(added);
-      },
-      // A discarded or cleared commit's words are gone by the user's choice; nothing is left to tell.
-      () => undefined,
+    untilLanded(
+      scheduler.commit(audio).then(
+        (text) => {
+          if (runId !== run) return;
+          const added = turn.commitText(text);
+          // A slice emptied the window's hypothesis with it; the next preview refills the tail.
+          if (turn === activeTurn) showTentative(turn, turn.tentativeText);
+          else clearTentativeOf(turn);
+          if (added !== "") events.onFinalWords(added);
+        },
+        // A discarded or cleared commit's words are gone by the user's choice; nothing is left to tell.
+        () => undefined,
+      ),
     );
 
   const finalizeTurn = async (turn: StreamingTurn, run: number): Promise<void> => {
@@ -254,7 +270,7 @@ export const createDictation = (inputs: { events: DictationEvents; deps: Dictati
     const turn = activeTurn;
     activeTurn = undefined;
     if (turn === undefined) return;
-    pendingFinalize = finalizeTurn(turn, runId);
+    pendingFinalize = untilLanded(finalizeTurn(turn, runId));
   };
 
   const abortTurn = (): void => {
@@ -317,7 +333,7 @@ export const createDictation = (inputs: { events: DictationEvents; deps: Dictati
     activeTurn = undefined;
     await releaseDetector();
     if (turn !== undefined) {
-      pendingFinalize = finalizeTurn(turn, run);
+      pendingFinalize = untilLanded(finalizeTurn(turn, run));
     }
 
     if (pendingFinalize !== undefined) await pendingFinalize;
@@ -398,8 +414,15 @@ export const createDictation = (inputs: { events: DictationEvents; deps: Dictati
 
   const retryHeld = (): void => {
     if (!scheduler.isHeld) return;
+    const run = runId;
     events.onProblem(undefined);
+    // The held words are finished as a stop finishes a dictation's last ones. Failing again holds them anew, which
+    // idles by itself.
+    setState("stopping");
     scheduler.retryHeld();
+    void Promise.allSettled([...unlanded]).then(() => {
+      if (runId === run) setState("idle");
+    });
   };
 
   return {
