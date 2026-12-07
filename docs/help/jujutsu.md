@@ -71,11 +71,13 @@ that jj's path and version and the version Sculptor runs. An older jj may not
 read what Sculptor's jj writes into a repository, so upgrade it to keep using it
 there. The warning blocks nothing.
 
-A newer jj can change a repository so that Sculptor's jj can't read it. The
-repository's jj switches and the colocation dialog then say "Sculptor's jj …
-cannot read this repository, which a newer jj has changed", and name the newer jj
-your login shell runs when there is one. Switch **Binary Source** to **Custom**
-with the newer jj, or upgrade Sculptor once a release pins a jj that new.
+A newer jj can change a repository so that Sculptor's jj can't read it.
+Sculptor then says "Sculptor's jj … cannot read this repository, which a newer jj
+has changed": in a banner on each of the repository's jj workspaces, when you
+create a jj workspace there or its first agent starts, and on the repository's
+jj switches and colocation dialog. It names the newer jj your login shell runs
+when there is one. Switch **Binary Source** to **Custom** with the newer jj, or
+upgrade Sculptor once a release pins a jj that new.
 
 ---
 

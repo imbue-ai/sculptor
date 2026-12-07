@@ -4,9 +4,9 @@ Status: **decided** on 2026-11-23. It was revised on 2026-11-27 to settle
 what happens to existing users of the PATH fallback, and to cover a user's
 copy that is newer than Sculptor's. It was revised again on 2026-12-01 to
 leave a workspace terminal's PATH to the user's profile. It binds every tool
-Sculptor manages, which today means Claude Code, pi and jj. The code does not
-follow it everywhere yet; [Where the code differs](#where-the-code-differs)
-lists the gaps known when it was written.
+Sculptor manages, which today means Claude Code, pi and jj. The code follows it
+as far as is known; [Where the code differs](#where-the-code-differs) lists no
+gaps.
 
 ## The decision
 
@@ -177,12 +177,7 @@ test the pinned version. Before the tool ships:
 
 ## Where the code differs
 
-These gaps were found while writing this decision. The list is not
-exhaustive; a review of the codebase against this decision follows it.
-
-- **Only the repository jj routes name both versions** when Sculptor's jj
-  cannot read a repository that a newer jj changed. Elsewhere, as when an agent
-  starts in a jj workspace, jj's own message is shown.
+No gaps are known. The ones found while writing this decision are closed.
 
 ## Open questions
 

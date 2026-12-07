@@ -6,7 +6,7 @@ follow-up cleanup tickets remain open (Open questions). This is the design
 of record: the brief, decisions 1 to 20, and the detailed design adjusted to
 them and to the cleanup validation of 2026-11-16. Section D15 lists the pull
 requests and where the code differs from the design. Decision 20, taken on
-2026-11-23, is not built yet.
+2026-11-23, is built too.
 
 ## Goal
 
@@ -204,7 +204,6 @@ Decisions 1 to 7 were taken on 2026-10-28, 8 to 18 on 2026-11-03, 19 on
       in a form Sculptor's jj cannot read. Sculptor then reports an error that
       names both versions, and offers Custom with the newer jj as the fix
       (revised 2026-11-27).
-    - D15 lists what is not built yet.
 
 The global default-target-branch user setting was unrelated to this design:
 its value was git syntax, which jj mode cannot use. It was deleted
@@ -638,9 +637,10 @@ repository in a format Sculptor's jj does not support. jj then says "This
 version of the jj binary doesn't support this type of repo", and the runner
 raises `JjUnsupportedRepositoryError` whether or not the command was checked, so
 no caller reads the failure as an answer (`is_jj_colocated` would otherwise say
-"not colocated"). The repository jj routes answer it with an error that names
-Sculptor's version and, when the login shell runs a newer jj, that jj's path and
-version, and offers Custom with the newer jj or a Sculptor release that pins it.
+"not colocated"). The error's message names Sculptor's version and, when the
+login shell runs a newer jj, that jj's path and version, and offers Custom with
+the newer jj or a Sculptor release that pins it. Wherever Sculptor's jj reads the
+repository, the user sees that message (D15).
 
 **Identity** (decision 8). When jj has no identity, the Jujutsu settings page shows
 a form prefilled from `git config --global user.name` and `user.email`;
@@ -1127,12 +1127,26 @@ Where the code differs from sections D1 to D12, and why:
   colocation, turning the switch on, listing bookmarks, creating a workspace,
   resolving `sculptor <path>`) calls `probe_jj_readiness()`, which always
   runs jj, so a stale "available" cannot let a write through.
-- **Decision 20 is not built yet (2026-11-23).** As built:
-  - Only the repository jj routes word a repository that a newer jj changed
-    as decision 20 asks. Elsewhere, as when an agent starts in a jj workspace,
-    jj's own message is shown.
+- **One message for a repository a newer jj changed, worded where jj runs
+  (decision 20, D7).** Every jj runner is built with a describer, and Sculptor's
+  read the jj versions from the dependency service's last status
+  (`describe_unsupported_repository_from_status`). So `JjUnsupportedRepositoryError`
+  carries the message that names both versions and the fixes wherever it is
+  raised, with jj's own text in its `stderr`. Where the user sees it:
+  - every route that reads the repository answers 409 with it, through an
+    app-level handler or, where a route words other read failures itself,
+    explicitly; adding a directory inside such a repository's jj workspace as a
+    project is refused with it, from the app (400) or as `sculptor <path>`;
+  - the first agent start in a jj workspace fails with it in the agent panel;
+  - the jj poller shows it on each of the repository's workspaces, as a banner
+    above the panels, until a scan reads the repository again;
+  - reads that show the user nothing, such as deleting a jj workspace, the turn
+    diff and PR polling, log it.
 
-  It is to be brought in line with decision 20.
+  Resuming an agent in a jj workspace that already has its checkout is not
+  refused: the reads it makes that load the repository, such as `GH_REPO` and
+  the turn diff's baseline, only log the message, and the banner shows the
+  problem.
 - **Readiness has six outcomes, not five (D7).** Beyond not installed, not
   runnable, unsupported version and no identity: `UNSUPPORTED_GIT`, when the
   git jj would run for fetch and push is older than jj accepts. The git check
