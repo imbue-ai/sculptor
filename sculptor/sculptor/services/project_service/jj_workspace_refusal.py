@@ -5,6 +5,7 @@ from pathlib import Path
 from sculptor.services.dependency_management_service import DependencyManagementService
 from sculptor.services.jj_availability import can_jj_read
 from sculptor.services.jj_availability import describe_jj_unavailability
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.git_cli import find_jj_workspace_root
 from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.services.workspace_service.vcs.jj_repo_queries import is_jj_colocated
@@ -47,6 +48,17 @@ class JjUnusableForProjectError(ProjectInJjWorkspaceError):
         )
 
 
+class JjRepositoryUnreadableForProjectError(ProjectInJjWorkspaceError):
+    """Sculptor's jj cannot read the repository of the jj workspace holding a project, which a newer jj has changed."""
+
+    def __init__(self, jj_workspace_root: Path, explanation: str) -> None:
+        self.explanation = explanation
+        super().__init__(jj_workspace_root)
+
+    def _describe(self) -> str:
+        return f"Selected directory is inside the jj workspace at {self.jj_workspace_root}. {self.explanation}"
+
+
 def refuse_project_in_jj_workspace(project_path: Path) -> None:
     """Raise `ProjectInJjWorkspaceError` when `project_path` is inside a jj workspace.
 
@@ -71,8 +83,9 @@ def resolve_project_in_jj_workspace(
     Outside any jj workspace it is `project_path` itself. Any other jj
     workspace raises `ProjectInJjWorkspaceError`. Telling whether the
     repository is colocated runs jj, so a jj that is missing, does not run or
-    is too old raises `JjUnusableForProjectError`. The path is resolved first,
-    so a symlink into a jj workspace is treated as the workspace.
+    is too old raises `JjUnusableForProjectError`, and a repository that jj
+    cannot read raises `JjRepositoryUnreadableForProjectError`. The path is
+    resolved first, so a symlink into a jj workspace is treated as the workspace.
     """
     jj_workspace_root = find_jj_workspace_root(project_path.resolve())
     if jj_workspace_root is None:
@@ -81,7 +94,11 @@ def resolve_project_in_jj_workspace(
     if repository_root is None:
         raise ProjectInJjWorkspaceError(jj_workspace_root)
     _raise_if_jj_is_unusable(jj_workspace_root, dependency_management_service.probe_jj_readiness())
-    if not is_jj_colocated(jj, repository_root):
+    try:
+        is_colocated = is_jj_colocated(jj, repository_root)
+    except JjUnsupportedRepositoryError as e:
+        raise JjRepositoryUnreadableForProjectError(jj_workspace_root, str(e)) from e
+    if not is_colocated:
         raise ProjectInJjWorkspaceError(jj_workspace_root)
     return repository_root
 

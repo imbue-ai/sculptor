@@ -129,9 +129,12 @@ def _refusals_as_http_errors() -> Iterator[None]:
         yield
     except JjUnavailableError as e:
         raise HTTPException(status_code=412, detail=str(e)) from e
-    except (RepositoryNotColocatedError, ColocationBlockedError, ColocationAlreadyRunningError) as e:
-        raise HTTPException(status_code=409, detail=str(e)) from e
-    except JjUnsupportedRepositoryError as e:
+    except (
+        RepositoryNotColocatedError,
+        ColocationBlockedError,
+        ColocationAlreadyRunningError,
+        JjUnsupportedRepositoryError,
+    ) as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except VcsCommandError as e:
         raise HTTPException(status_code=409, detail=f"Cannot read the repository: {e}") from e

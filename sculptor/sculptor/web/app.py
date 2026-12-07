@@ -45,6 +45,7 @@ from fastapi import UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 from fastapi.responses import PlainTextResponse
 from fastapi.responses import StreamingResponse
 from fastapi.websockets import WebSocket
@@ -194,6 +195,7 @@ from sculptor.services.workspace_service.vcs.checkout_layout import checkout_pat
 from sculptor.services.workspace_service.vcs.checkout_layout import is_isolated_checkout
 from sculptor.services.workspace_service.vcs.data_types import CheckoutLocation
 from sculptor.services.workspace_service.vcs.data_types import RefNameStatus
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.errors import VcsCommandError
 from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.services.workspace_service.vcs.jj_repo_queries import read_config_value
@@ -537,6 +539,12 @@ async def irrecoverable_exception_handler(request: Request, exception: Exception
     raise exception
 
 
+@APP.exception_handler(JjUnsupportedRepositoryError)
+async def unsupported_jj_repository_exception_handler(request: Request, exception: Exception) -> JSONResponse:
+    """Answer 409 with the error's own message, which names Sculptor's jj and the fixes."""
+    return JSONResponse(status_code=409, content={"detail": str(exception)})
+
+
 # Add GZip middleware for compression
 # The signature for middleware classes defined by Starlette (_MiddlewareFactory.__call__) is wrong.
 APP.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -704,6 +712,8 @@ def _validate_jj_workspace_creation_request(
         facts = gather_jj_workspace_creation_facts(
             project, jj, services.dependency_management_service.probe_jj_readiness()
         )
+    except JjUnsupportedRepositoryError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except VcsCommandError as e:
         raise HTTPException(status_code=409, detail=f"The repository at {project_path} could not be read") from e
     jj_unavailability = describe_jj_unavailability(facts.jj_readiness)
@@ -1265,6 +1275,8 @@ def _validate_target_change(
     vcs = services.workspace_service.get_workspace_vcs(workspace.initialization_strategy)
     try:
         candidates = vcs.list_target_candidates(project_path)
+    except JjUnsupportedRepositoryError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except VcsCommandError as e:
         raise HTTPException(status_code=409, detail=f"The repository at {project_path} could not be read") from e
     if target_branch not in candidates:

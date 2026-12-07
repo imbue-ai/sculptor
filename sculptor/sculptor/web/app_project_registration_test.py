@@ -9,10 +9,13 @@ from fastapi.testclient import TestClient
 from sculptor.config.user_config import UserConfig
 from sculptor.database.models import Project
 from sculptor.foundation.processes.local_process import run_blocking
+from sculptor.service_collections.service_collection import CompleteServiceCollection
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import JjWorkspace
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import run_jj
 
 _PROJECT_ROUTES = (
@@ -202,4 +205,22 @@ def test_initialize_says_it_needs_a_working_jj_when_it_finds_none_for_a_jj_works
     assert (
         "Sculptor needs a working jj to find that workspace's repository, but jj is not installed"
         in (response.json()["detail"])
+    )
+
+
+def test_initialize_names_sculptors_jj_and_the_fixes_for_a_jj_workspace_of_a_repository_a_newer_jj_changed(
+    client: TestClient,
+    test_services: CompleteServiceCollection,
+    jj_resolved_to_the_pinned_binary: None,
+    jj_colocated_repo: JjColocatedRepo,
+    jj_workspace: JjWorkspace,
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    response = client.post("/api/v1/projects/initialize", json={"project_path": str(jj_workspace.path)})
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == (
+        f"Selected directory is inside the jj workspace at {jj_workspace.path.resolve()}. "
+        + describe_unsupported_repository_from_status(test_services.dependency_management_service)
     )

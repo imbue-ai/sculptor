@@ -6,6 +6,7 @@ need one open the workspace's environment through the workspace service.
 
 import shutil
 import threading
+from collections.abc import Callable
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from sculptor.service_collections.service_collection import CompleteServiceColle
 from sculptor.services.jj_availability import describe_jj_unavailability
 from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.jj_version import JJ_MINIMUM_GIT_VERSION
+from sculptor.services.jj_version import JJ_PINNED_VERSION
 from sculptor.services.user_config.user_config import get_default_user_config_instance
 from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.user_config.user_config import set_user_config_instance
@@ -291,6 +293,23 @@ def test_creating_a_jj_workspace_that_names_no_base_needs_a_trunk_bookmark(
     assert _list_workspace_strategies(test_services) == []
 
 
+def test_creating_a_jj_workspace_in_a_repository_a_newer_jj_changed_names_sculptors_jj_and_the_fixes(
+    client: TestClient,
+    jj_colocated_repo: JjColocatedRepo,
+    jj_project: Project,
+    test_services: CompleteServiceCollection,
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    response = _post_jj_workspace(client, jj_project)
+
+    assert response.status_code == 409, response.text
+    assert _detail(response) == describe_unsupported_repository_from_status(
+        test_services.dependency_management_service
+    )
+    assert _list_workspace_strategies(test_services) == []
+
+
 def test_a_jj_workspace_is_created_on_the_trunk_bookmark_by_default(
     client: TestClient,
     jj_binary: JjBinary,
@@ -367,6 +386,26 @@ def test_a_jj_workspace_target_changes_only_to_a_bookmark_the_repository_lists(
     assert refused.status_code == 400, refused.text
     assert "'origin/main' is not a bookmark" in _detail(refused)
     assert client.get(f"/api/v1/workspaces/{workspace_id}").json()["targetBranch"] == "main"
+
+
+def test_changing_the_target_of_a_jj_workspace_whose_repository_a_newer_jj_changed_names_sculptors_jj(
+    client: TestClient,
+    jj_colocated_repo: JjColocatedRepo,
+    jj_project: Project,
+    test_services: CompleteServiceCollection,
+    test_root_concurrency_group: ConcurrencyGroup,
+) -> None:
+    workspace_id, _ = _create_jj_workspace_with_checkout(
+        client, jj_project, test_services, test_root_concurrency_group
+    )
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    response = _patch_target(client, workspace_id, "main")
+
+    assert response.status_code == 409, response.text
+    assert _detail(response) == describe_unsupported_repository_from_status(
+        test_services.dependency_management_service
+    )
 
 
 def _get_ok(client: TestClient, url: str, **params: str) -> Any:
@@ -447,6 +486,43 @@ def test_the_jj_data_routes_refuse_a_git_revision_name(
 
     assert commit_diff.status_code == 400, commit_diff.text
     assert file_at_ref.status_code == 404, file_at_ref.text
+
+
+# Each reads the workspace with Sculptor's jj, given the workspace's URL and a commit its repository holds.
+_DATA_ROUTE_REQUESTS: dict[str, Callable[[TestClient, str, str], httpx.Response]] = {
+    "diff": lambda client, url, commit_id: client.get(f"{url}/diff", params={"force_refresh": "true"}),
+    "revisions": lambda client, url, commit_id: client.get(f"{url}/revisions"),
+    "commit-diff": lambda client, url, commit_id: client.get(f"{url}/commit-diff", params={"commit_hash": commit_id}),
+    "files": lambda client, url, commit_id: client.get(f"{url}/files"),
+    "read-file-at-ref": lambda client, url, commit_id: client.post(
+        f"{url}/read-file-at-ref", json={"path": "README.md", "gitRef": commit_id}
+    ),
+    "discard-file": lambda client, url, commit_id: client.post(f"{url}/discard-file", json={"filePath": "README.md"}),
+}
+
+
+@pytest.mark.parametrize("route", sorted(_DATA_ROUTE_REQUESTS))
+def test_every_data_route_of_a_jj_workspace_whose_repository_a_newer_jj_changed_names_sculptors_jj(
+    route: str,
+    client: TestClient,
+    jj_binary: JjBinary,
+    jj_colocated_repo: JjColocatedRepo,
+    jj_project: Project,
+    test_services: CompleteServiceCollection,
+    test_root_concurrency_group: ConcurrencyGroup,
+) -> None:
+    workspace_id, _ = _create_jj_workspace_with_checkout(
+        client, jj_project, test_services, test_root_concurrency_group
+    )
+    commit_id = _read_jj(jj_binary, jj_colocated_repo.path, "main@origin")
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    response = _DATA_ROUTE_REQUESTS[route](client, f"/api/v1/workspaces/{workspace_id}", commit_id)
+
+    assert response.status_code == 409, response.text
+    explanation = _detail(response)
+    assert explanation == describe_unsupported_repository_from_status(test_services.dependency_management_service)
+    assert explanation.startswith(f"Sculptor's jj {JJ_PINNED_VERSION} cannot read this repository")
 
 
 class _TeardownSignallingEnvironmentManager(DefaultEnvironmentManager):
