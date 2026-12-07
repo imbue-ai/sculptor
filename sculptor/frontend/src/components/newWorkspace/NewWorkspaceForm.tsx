@@ -165,7 +165,14 @@ export const NewWorkspaceForm = ({
     () => presetProjectId ?? draft?.projectId ?? lastSettings?.projectId ?? null,
   );
   const [workspaceName, setWorkspaceName] = useState<string>(() => initialTitle ?? draft?.title ?? "");
-  const [prompt, setPrompt] = useState<string>(() => initialPrompt ?? draft?.prompt ?? "");
+  // The prompt box's text, and what a stashed draft keeps of it: the same text without the unfinished words of a
+  // dictation still running.
+  const [promptEntry, setPromptEntry] = useState<{ text: string; draft: string }>(() => {
+    const seed = initialPrompt ?? draft?.prompt ?? "";
+    return { text: seed, draft: seed };
+  });
+  const prompt = promptEntry.text;
+  const setPrompt = useCallback((text: string): void => setPromptEntry({ text, draft: text }), []);
   // Whether dictation wrote into the prompt: the workspace's first message then carries the dictation note. A
   // caller's seed is never dictated.
   const [isPromptDictated, setIsPromptDictated] = useState<boolean>(
@@ -266,13 +273,13 @@ export const NewWorkspaceForm = ({
     draftSnapshotRef.current = {
       projectId: selectedProjectId,
       title: workspaceName === initialTitle ? "" : workspaceName,
-      prompt: prompt === initialPrompt ? "" : prompt,
+      prompt: promptEntry.draft === initialPrompt ? "" : promptEntry.draft,
       branchNameOverride: branchNameOverride === (initialBranchName ?? null) ? null : branchNameOverride,
       mode,
       sourceBranch: userSelectedBranch,
       agentTypeValue,
       piSelectionOverride,
-      isPromptDictated: isPromptDictated && prompt !== initialPrompt,
+      isPromptDictated: isPromptDictated && promptEntry.draft !== initialPrompt,
     };
   });
   useEffect(() => {
@@ -407,7 +414,7 @@ export const NewWorkspaceForm = ({
     () =>
       createTextareaDictationSpan({
         getTextarea: () => promptTextareaRef.current,
-        onTextChange: setPrompt,
+        onTextChange: setPromptEntry,
         onFinalWordsLanded: () => setIsPromptDictated(true),
       }),
     [],
@@ -431,7 +438,7 @@ export const NewWorkspaceForm = ({
       // Text entered while the speech model's load is shown is the user going back to typing.
       handleTextEntered();
     },
-    [handleTextEntered],
+    [handleTextEntered, setPrompt],
   );
 
   const isPromptEmpty = prompt.trim() === "";
@@ -563,6 +570,7 @@ export const NewWorkspaceForm = ({
     createWorkspace,
     workspaceName,
     prompt,
+    setPrompt,
     isPromptDictated,
     deferSend,
     sourceBranch,

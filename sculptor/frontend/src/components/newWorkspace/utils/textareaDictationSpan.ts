@@ -8,8 +8,8 @@ import { appendFinal, clearTentative, openSpan, renderSpan, setTentative } from 
  */
 export const createTextareaDictationSpan = (inputs: {
   getTextarea: () => HTMLTextAreaElement | null;
-  /** The box's text changed to `text`. */
-  onTextChange: (text: string) => void;
+  /** The box's text changed: `text` is what it shows, and `draft` the same without the unfinished words. */
+  onTextChange: (rendered: { text: string; draft: string }) => void;
   /** Final words landed in the box. */
   onFinalWordsLanded: () => void;
 }): DictationSpanWriter => {
@@ -22,7 +22,7 @@ export const createTextareaDictationSpan = (inputs: {
     const rendered = renderSpan(next);
     textarea.value = rendered.text;
     textarea.setSelectionRange(rendered.spanEnd, rendered.spanEnd);
-    inputs.onTextChange(rendered.text);
+    inputs.onTextChange({ text: rendered.text, draft: rendered.draft });
     if (hasNewFinalWords) inputs.onFinalWordsLanded();
   };
 

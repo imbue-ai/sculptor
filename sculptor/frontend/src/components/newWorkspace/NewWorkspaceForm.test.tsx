@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DependenciesStatus, ModelOption, Project } from "~/api";
 import { ElementIds, getActiveProjects, WorkspaceInitializationStrategy } from "~/api";
+import type * as UseDictationModule from "~/common/hooks/useDictation.ts";
+import type { DictationSpanWriter } from "~/common/hooks/useDictation.ts";
 import { dependenciesStatusAtom } from "~/common/state/atoms/dependenciesStatus.ts";
 import { projectJjStateAtomFamily } from "~/common/state/atoms/projectJjState.ts";
 import { projectAtomFamily, updateProjectsAtom } from "~/common/state/atoms/projects.ts";
@@ -139,6 +141,22 @@ vi.mock("~/common/state/hooks/useJjBookmarkChoices.ts", () => ({
     refetch: vi.fn(),
   }),
 }));
+
+// The writer the form hands the dictation hook for the prompt box, kept so a test can dictate into the prompt
+// without a microphone. The real hook still runs.
+const { dictationWriter } = vi.hoisted(() => ({
+  dictationWriter: { create: undefined as (() => DictationSpanWriter) | undefined },
+}));
+vi.mock("~/common/hooks/useDictation.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof UseDictationModule>();
+  return {
+    ...actual,
+    useDictation: (inputs: Parameters<typeof actual.useDictation>[0]): ReturnType<typeof actual.useDictation> => {
+      dictationWriter.create = inputs.createWriter;
+      return actual.useDictation(inputs);
+    },
+  };
+});
 
 type FormProps = ComponentProps<typeof NewWorkspaceForm>;
 
@@ -841,6 +859,40 @@ describe("NewWorkspaceForm", () => {
     await waitFor(() =>
       expect(mockCreateWorkspace).toHaveBeenCalledWith(expect.objectContaining({ prompt: "typed words" })),
     );
+  });
+
+  it("keeps a dictation's unfinished words out of the draft it stashes when it closes", () => {
+    const { store } = renderForm();
+    const textarea = screen.getByTestId(ElementIds.NEW_WORKSPACE_PROMPT_TEXTAREA) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "Fix the" } });
+    textarea.setSelectionRange(7, 7);
+    const writer = dictationWriter.create?.();
+    act(() => {
+      writer?.open();
+      writer?.appendFinal("login test");
+      writer?.setTentative("and the sign");
+    });
+    expect(textarea).toHaveValue("Fix the login test and the sign");
+
+    cleanup();
+
+    expect(store.get(newWorkspaceDraftAtom)?.prompt).toBe("Fix the login test");
+  });
+
+  it("stashes what is typed after a dictation, as it is", () => {
+    const { store } = renderForm();
+    const textarea = screen.getByTestId(ElementIds.NEW_WORKSPACE_PROMPT_TEXTAREA) as HTMLTextAreaElement;
+    const writer = dictationWriter.create?.();
+    act(() => {
+      writer?.open();
+      writer?.appendFinal("Fix the login test.");
+      writer?.close();
+    });
+    fireEvent.change(textarea, { target: { value: "Fix the login test. Then ship it." } });
+
+    cleanup();
+
+    expect(store.get(newWorkspaceDraftAtom)?.prompt).toBe("Fix the login test. Then ship it.");
   });
 
   it("lets an explicit open seed beat a stashed draft", () => {

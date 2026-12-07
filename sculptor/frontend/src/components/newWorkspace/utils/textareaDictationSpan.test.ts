@@ -8,20 +8,20 @@ const harness = (
 ): {
   textarea: HTMLTextAreaElement;
   span: ReturnType<typeof createTextareaDictationSpan>;
-  shown: Array<string>;
+  changes: Array<{ text: string; draft: string }>;
   onFinalWordsLanded: ReturnType<typeof vi.fn>;
 } => {
   const textarea = document.body.appendChild(document.createElement("textarea"));
   textarea.value = text;
   textarea.setSelectionRange(caret.start, caret.end ?? caret.start);
-  const shown: Array<string> = [];
+  const changes: Array<{ text: string; draft: string }> = [];
   const onFinalWordsLanded = vi.fn();
   const span = createTextareaDictationSpan({
     getTextarea: () => textarea,
-    onTextChange: (next) => void shown.push(next),
+    onTextChange: (next) => void changes.push(next),
     onFinalWordsLanded,
   });
-  return { textarea, span, shown, onFinalWordsLanded };
+  return { textarea, span, changes, onFinalWordsLanded };
 };
 
 afterEach(() => {
@@ -30,12 +30,12 @@ afterEach(() => {
 
 describe("the prompt box's dictation span", () => {
   it("writes the words at the caret, the tail shown, with the caret kept at their end", () => {
-    const { textarea, span, shown, onFinalWordsLanded } = harness("Hello", { start: 5 });
+    const { textarea, span, changes, onFinalWordsLanded } = harness("Hello", { start: 5 });
     span.open();
 
     span.setTentative("wor");
     expect(textarea.value).toBe("Hello wor");
-    expect(shown[shown.length - 1]).toBe("Hello wor");
+    expect(changes[changes.length - 1]?.text).toBe("Hello wor");
     expect(onFinalWordsLanded).not.toHaveBeenCalled();
 
     span.clearTentative();
@@ -43,6 +43,18 @@ describe("the prompt box's dictation span", () => {
     expect(textarea.value).toBe("Hello world.");
     expect(textarea.selectionStart).toBe(12);
     expect(onFinalWordsLanded).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands on the shown text and, apart, the text without the unfinished words", () => {
+    const { span, changes } = harness("Hello", { start: 5 });
+    span.open();
+
+    span.setTentative("wor");
+    expect(changes[changes.length - 1]).toEqual({ text: "Hello wor", draft: "Hello" });
+
+    span.clearTentative();
+    span.appendFinal("World.");
+    expect(changes[changes.length - 1]).toEqual({ text: "Hello world.", draft: "Hello world." });
   });
 
   it("fits words into the middle of a sentence", () => {
@@ -54,9 +66,9 @@ describe("the prompt box's dictation span", () => {
   });
 
   it("replaces a selection only once a word arrives", () => {
-    const { textarea, span, shown } = harness("Keep this and drop that.", { start: 14, end: 23 });
+    const { textarea, span, changes } = harness("Keep this and drop that.", { start: 14, end: 23 });
     span.open();
-    expect(shown).toEqual([]);
+    expect(changes).toEqual([]);
     span.setTentative("Change");
     expect(textarea.value).toBe("Keep this and change.");
   });
