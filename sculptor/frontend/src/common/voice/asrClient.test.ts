@@ -99,6 +99,33 @@ describe("createAsrClient", () => {
     expect(client.isDead).toBe(false);
   });
 
+  it("leaves the caller's audio whole, so the same audio can be transcribed again after a failure", async () => {
+    const { client, worker } = makeClient();
+    worker.emit({ type: "ready" });
+    // A real worker's postMessage empties every buffer on its transfer list.
+    const received: Array<Array<number>> = [];
+    worker.postMessage.mockImplementation(
+      (message: { id: number; audio: ArrayBuffer }, transfer: Array<ArrayBuffer>): void => {
+        const delivered = structuredClone(message, { transfer });
+        received.push(Array.from(new Float32Array(delivered.audio)));
+      },
+    );
+    const audio = new Float32Array([1, 2, 3]);
+
+    const first = client.transcribe(audio);
+    worker.emit({ type: "transcribe-error", id: 1, message: "decode failed" });
+    await expect(first).rejects.toThrow("decode failed");
+    const second = client.transcribe(audio);
+    worker.emit({ type: "result", id: 2, text: "spoken" });
+
+    await expect(second).resolves.toBe("spoken");
+    expect(Array.from(audio)).toEqual([1, 2, 3]);
+    expect(received).toEqual([
+      [1, 2, 3],
+      [1, 2, 3],
+    ]);
+  });
+
   it("dies on init-error: ready rejects and the worker terminates", async () => {
     const { client, worker } = makeClient();
 

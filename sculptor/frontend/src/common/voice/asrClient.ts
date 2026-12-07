@@ -13,6 +13,7 @@ export type AsrClient = {
   /** Resolves, with why, once the worker is gone: crashed, failed to load, or disposed. Never rejects. */
   dead: Promise<Error>;
   isDead: boolean;
+  /** The audio stays the caller's, whole, so the same audio can be transcribed again: the worker is sent a copy. */
   transcribe(audio: Float32Array): Promise<string>;
   dispose(): void;
 };
@@ -50,7 +51,8 @@ export const createAsrClient = (inputs: {
       const request = new Promise<string>((resolve, reject) => {
         pending.set(id, { resolve, reject });
       });
-      worker.postMessage({ type: "transcribe", id, audio: audio.buffer }, [audio.buffer]);
+      const samples = audio.slice();
+      worker.postMessage({ type: "transcribe", id, audio: samples.buffer }, [samples.buffer]);
       return request;
     },
     dispose(): void {
