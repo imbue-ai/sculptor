@@ -23,7 +23,13 @@ const voice = vi.hoisted(() => ({
   queryClient: undefined as QueryClient | undefined,
   chime: { wake: vi.fn(), play: vi.fn() },
   wakeLock: { setWanted: vi.fn() },
-  dictations: [] as Array<{ dictation: Dictation; events: DictationEvents; setState: (state: DictationState) => void }>,
+  dictations: [] as Array<{
+    dictation: Dictation;
+    events: DictationEvents;
+    setState: (state: DictationState) => void;
+    /** Hold the words, as a dictation does when they keep failing to transcribe. */
+    hold: () => void;
+  }>,
 }));
 
 vi.mock("~/common/voice/speechModel.ts", async (importOriginal) => {
@@ -48,6 +54,7 @@ vi.mock("~/common/voice/dictation.ts", async (importOriginal) => {
     ...actual,
     createDictation: (inputs: { events: DictationEvents }): Dictation => {
       let state: DictationState = "idle";
+      let isHeld = false;
       const setState = (next: DictationState): void => {
         state = next;
         inputs.events.onStateChange(next);
@@ -56,7 +63,9 @@ vi.mock("~/common/voice/dictation.ts", async (importOriginal) => {
         get state(): DictationState {
           return state;
         },
-        isHeld: false,
+        get isHeld(): boolean {
+          return isHeld;
+        },
         start: vi.fn(async (): Promise<void> => {
           setState("starting");
           setState("listening");
@@ -67,11 +76,19 @@ vi.mock("~/common/voice/dictation.ts", async (importOriginal) => {
         cancel: vi.fn(async (): Promise<void> => {
           setState("idle");
         }),
-        retryHeld: vi.fn(),
+        retryHeld: vi.fn((): void => {
+          isHeld = false;
+          setState("stopping");
+        }),
         discardHeld: vi.fn(),
         dispose: vi.fn(),
       };
-      voice.dictations.push({ dictation, events: inputs.events, setState });
+      const hold = (): void => {
+        isHeld = true;
+        setState("idle");
+        inputs.events.onProblem({ kind: "held", message: "Some words could not be turned into text.", canRetry: true });
+      };
+      voice.dictations.push({ dictation, events: inputs.events, setState, hold });
       return dictation;
     },
   };
@@ -486,6 +503,47 @@ describe("dictating", () => {
     expect(voice.wakeLock.setWanted).toHaveBeenLastCalledWith(true);
     act(() => voice.dictations[0].setState("idle"));
     expect(voice.wakeLock.setWanted).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe("words held after failing to transcribe", () => {
+  it("lands the words a Retry recovers in a span of their own, opened at the Retry", async () => {
+    const { result, writer } = renderDictation();
+    await preloadModel();
+    press(result);
+    await settled();
+    const entry = voice.dictations[0];
+    act(() => entry.hold());
+    expect(writer.calls[writer.calls.length - 1]).toBe("close");
+    expect(result.current.notice?.problem.kind).toBe("held");
+
+    act(() => result.current.notice?.onRetry());
+    expect(entry.dictation.retryHeld).toHaveBeenCalledTimes(1);
+    expect(writer.calls[writer.calls.length - 1]).toBe("open");
+    expect(result.current.isDictating).toBe(true);
+
+    act(() => {
+      entry.events.onFinalWords("Recovered words.");
+      entry.setState("idle");
+    });
+    expect(writer.calls.slice(-3)).toEqual(["open", "final:Recovered words.", "close"]);
+    expect(result.current.isDictating).toBe(false);
+  });
+
+  it("lets go of a retry when the surface leaves", async () => {
+    const { result, writer, unmount } = renderDictation();
+    await preloadModel();
+    press(result);
+    await settled();
+    const entry = voice.dictations[0];
+    act(() => entry.hold());
+    act(() => result.current.notice?.onRetry());
+
+    unmount();
+    entry.events.onFinalWords("Late words.");
+
+    expect(entry.dictation.dispose).toHaveBeenCalled();
+    expect(writer.calls).not.toContain("final:Late words.");
   });
 });
 

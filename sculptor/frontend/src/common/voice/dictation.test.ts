@@ -281,7 +281,7 @@ describe("dictation", () => {
     expect(detector().release).toHaveBeenCalledTimes(1);
   });
 
-  it("holds words that keep failing, stops listening, and lands them on Retry", async () => {
+  it("holds words that keep failing, stops listening, and on Retry finishes them as a stop finishes the last words", async () => {
     const { jobs, events, dictation, detector, speak } = harness();
     await dictation.start();
     detector().callbacks.onSpeechStart();
@@ -297,12 +297,54 @@ describe("dictation", () => {
     expect(events.problems[events.problems.length - 1]).toMatchObject({ kind: "held", canRetry: true });
     expect(detector().release).toHaveBeenCalledTimes(1);
     dictation.retryHeld();
+    expect(dictation.state).toBe("stopping");
     await settled();
     jobs[3].resolve("Recovered words.");
     await settled();
     expect(events.finals).toEqual(["Recovered words."]);
     expect(events.problems[events.problems.length - 1]).toBeUndefined();
     expect(dictation.isHeld).toBe(false);
+    expect(dictation.state).toBe("idle");
+  });
+
+  it("holds the words again when the retry fails too", async () => {
+    const { jobs, events, dictation, detector, speak } = harness();
+    await dictation.start();
+    detector().callbacks.onSpeechStart();
+    speak(5);
+    detector().callbacks.onSpeechEnd();
+    await settled();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      jobs[attempt].reject(new Error("engine down"));
+      await settled();
+    }
+    dictation.retryHeld();
+    await settled();
+    for (let attempt = 3; attempt < 6; attempt += 1) {
+      jobs[attempt].reject(new Error("engine down"));
+      await settled();
+    }
+    expect(dictation.isHeld).toBe(true);
+    expect(dictation.state).toBe("idle");
+    expect(events.problems[events.problems.length - 1]).toMatchObject({ kind: "held", canRetry: true });
+  });
+
+  it("takes the unfinished tail back when its words are held, so a Retry cannot land them twice", async () => {
+    const { jobs, events, dictation, detector, speak } = harness();
+    await dictation.start();
+    detector().callbacks.onSpeechStart();
+    speak(18);
+    jobs[0].resolve("hello there");
+    await settled();
+    expect(events.tentatives).toEqual(["hello there"]);
+    detector().callbacks.onSpeechEnd();
+    await settled();
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      jobs[attempt].reject(new Error("engine down"));
+      await settled();
+    }
+    expect(dictation.isHeld).toBe(true);
+    expect(events.tentatives).toEqual(["hello there", ""]);
   });
 
   it("drops held words on Discard", async () => {

@@ -79,7 +79,7 @@ export type DictationController = {
 };
 
 type UseDictationInputs = {
-  /** Make the span writer for one dictation, as it starts; it is let go when the dictation is over. */
+  /** Make a span writer, as a dictation starts or a Retry runs its held words; it is let go once they are over. */
   createWriter: () => DictationSpanWriter;
   /** The surface's root: the shortcut is this surface's while the focus is inside it (or, with the focus in no
    *  surface, while it is the first on the page), and Escape from inside it is dictation's. */
@@ -218,15 +218,20 @@ export const useDictation = (inputs: UseDictationInputs): DictationController =>
     return dictation;
   }, []);
 
+  /** Open a span at the caret for words about to land. */
+  const openWriter = useCallback((): void => {
+    const writer = createWriterRef.current();
+    writerRef.current = writer;
+    writer.open();
+  }, []);
+
   /** Begin a dictation whose words land where the caret is now. The model is loaded; a load this surface was
    *  showing for it is over. */
   const beginDictation = useCallback((): void => {
     setWatchingLoad(false);
-    const writer = createWriterRef.current();
-    writerRef.current = writer;
-    writer.open();
+    openWriter();
     void ensureDictation().start();
-  }, [ensureDictation, setWatchingLoad]);
+  }, [ensureDictation, openWriter, setWatchingLoad]);
 
   /** The load this surface asked for has settled. One still shown ends as the press that asked for it meant: it
    *  goes on to dictate, or says why the load failed. One dismissed since ends unremarked. */
@@ -452,16 +457,19 @@ export const useDictation = (inputs: UseDictationInputs): DictationController =>
         : {
             problem: shownProblem,
             onRetry: (): void => {
-              // Retry runs held words again, or is the mic pressed again, which asks for the speech model when its
-              // load failed and starts dictation when the microphone did.
+              // Retry runs held words again, landing them where the caret is now, as a new dictation's would; or it
+              // is the mic pressed again, which asks for the speech model when its load failed and starts dictation
+              // when the microphone did.
               const dictation = dictationRef.current;
-              if (dictation?.isHeld) dictation.retryHeld();
-              else handlePress();
+              if (dictation?.isHeld) {
+                openWriter();
+                dictation.retryHeld();
+              } else handlePress();
             },
             onDiscard: (): void => dictationRef.current?.discardHeld(),
             onDismiss: (): void => setProblem(undefined),
           },
-    [shownProblem, handlePress],
+    [shownProblem, openWriter, handlePress],
   );
 
   // The backend streams its download's progress far more often than the load reads it back, so while the files
