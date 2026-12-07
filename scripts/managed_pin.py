@@ -302,7 +302,7 @@ def _pi_hardcoded_copy_edits(
             1,
         ),
         PlannedEdit(
-            _PI_USE_MANAGED_DEPENDENCY_TEST_FILE, f'version: "{old_version}",', f'version: "{new_version}",', 2
+            _PI_USE_MANAGED_DEPENDENCY_TEST_FILE, f'version: "{old_version}",', f'version: "{new_version}",', 1
         ),
         PlannedEdit(
             _PI_DEPENDENCIES_STORY_FILE,
