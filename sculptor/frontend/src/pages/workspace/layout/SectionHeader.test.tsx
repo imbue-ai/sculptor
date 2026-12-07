@@ -195,4 +195,15 @@ describe("SectionHeader wheel scrolling", () => {
     expect(tablist.scrollLeft).toBe(120);
     expect(event.defaultPrevented).toBe(true);
   });
+
+  it("leaves a mostly sideways gesture, like a trackpad swipe, to the browser's own scrolling", () => {
+    renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+
+    const event = wheelOver(screen.getByTestId(`${ElementIds.PANEL_TAB}-changes`), { deltaX: 40, deltaY: 10 });
+
+    expect(tablist.scrollLeft).toBe(0);
+    expect(event.defaultPrevented).toBe(false);
+  });
 });

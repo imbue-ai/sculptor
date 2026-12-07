@@ -12,6 +12,11 @@ export const useHorizontalWheelScroll = (scrollContainerRef: RefObject<HTMLEleme
     }
 
     const handleWheel = (event: WheelEvent): void => {
+      // A mostly sideways gesture (a trackpad swipe, or Shift+wheel on macOS) already
+      // scrolls the strip natively.
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
+        return;
+      }
       event.preventDefault();
       element.scrollLeft += event.deltaY;
     };
