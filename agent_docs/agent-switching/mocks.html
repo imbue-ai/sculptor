@@ -1,0 +1,991 @@
+<!doctype html>
+<!--
+  Exploration: ways to switch between many agents in one workspace.
+
+  Built on .sculptor/mock_templates/sculptor-shell.html (same tokens, fonts, and
+  app shell). Every view renders from the AGENTS table in the script, so the tab
+  strip, lists, switcher, and board always agree. Click a tab, row, or card to
+  switch agents; the mouse wheel scrolls tab strips sideways, as in the app.
+
+  ?state=<name> picks a state (see STATES in the script); ?bare=1 hides the mock
+  chrome. Screenshots:
+    node .sculptor/mock_templates/shoot.mjs agent_docs/agent-switching/mocks.html <out-dir> <state>...
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Switching between many agents: exploration</title>
+<style>
+@font-face {
+  font-family: "InterV";
+  src: url("../../sculptor/frontend/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "JBMonoV";
+  src: url("../../sculptor/frontend/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 800;
+  font-display: block;
+}
+
+/* Radix dark tokens the app resolves at runtime, plus the agent status dot
+   colors from StatusDot.module.scss. */
+:root {
+  --gray-1: #111111; --gray-2: #191919; --gray-3: #222222; --gray-4: #2a2a2a;
+  --gray-5: #313131; --gray-6: #3a3a3a; --gray-7: #484848; --gray-8: #606060;
+  --gray-9: #6e6e6e; --gray-10: #7b7b7b; --gray-11: #b4b4b4; --gray-12: #eeeeee;
+  --gray-a2: #ffffff09; --gray-a3: #ffffff12; --gray-a4: #ffffff1b; --gray-a5: #ffffff22;
+  --gray-a6: #ffffff2c; --gray-a7: #ffffff3b; --gray-a8: #ffffff55; --gray-a9: #ffffff64;
+  --gray-a10: #ffffff72; --gray-a11: #ffffffaf;
+  --blue-9: #0090ff; --blue-ring: #0090ff45; --blue-11: #70b8ff;
+  --yellow-9: #ffe629; --yellow-11: #f5e147;
+  --red-9: #e5484d; --red-11: #ff9592;
+  --green-9: #30a46c; --green-11: #3dd68c;
+  --indigo-9: #3e63dd; --indigo-10: #5472e4;
+  --panel-solid: var(--gray-2);
+  --shadow-menu: 0 12px 40px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.35);
+  --font: "InterV", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: "JBMonoV", "JetBrains Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--gray-2);
+  color: var(--gray-12);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+svg { display: block; flex-shrink: 0; }
+button { background: none; border: none; color: inherit; cursor: pointer; font: inherit; }
+input { background: none; border: none; color: inherit; font: inherit; outline: none; }
+kbd { font-family: inherit; }
+code { font-family: var(--mono); font-size: 0.86em; }
+mark { background: none; color: var(--gray-12); font-weight: 600; text-decoration: underline; text-decoration-color: var(--gray-a8); text-underline-offset: 2px; }
+
+/* ---------- App shell ---------- */
+#shell { display: flex; height: 100vh; }
+
+.sidebar {
+  background: var(--gray-2); border-right: 1px solid var(--gray-a4); display: flex;
+  flex-direction: column; flex-shrink: 0; width: 240px;
+}
+.win-controls { align-items: center; color: var(--gray-10); display: flex; flex-shrink: 0; height: 40px; justify-content: flex-end; padding-right: 10px; }
+.nav-group { display: flex; flex-direction: column; flex-shrink: 0; gap: 2px; padding: 8px; }
+.nav-item { align-items: center; border-radius: 4px; color: var(--gray-12); display: flex; font-size: 14px; gap: 8px; padding: 4px 8px; }
+.nav-item svg { color: var(--gray-11); }
+.nav-item .sc { color: var(--gray-9); font-size: 12px; margin-left: auto; }
+.repo-list { display: flex; flex: 1; flex-direction: column; gap: 1px; min-height: 0; overflow: hidden; padding: 8px; }
+.repo-header { align-items: center; color: var(--gray-12); display: flex; font-size: 14px; font-weight: 500; gap: 6px; min-height: 28px; padding: 0 8px; }
+.repo-header svg { color: var(--gray-10); }
+.repo-header .spacer { flex: 1; }
+.ws-row { align-items: center; border-radius: 4px; color: var(--gray-11); display: flex; font-size: 14px; gap: 8px; min-height: 28px; padding: 0 8px 0 22px; }
+.ws-row.active { background: var(--gray-a3); color: var(--gray-12); }
+.ws-row .disclosure { color: var(--gray-10); margin-left: -16px; }
+.ws-row .count { color: var(--gray-9); font-size: 12px; margin-left: auto; }
+.ws-agent {
+  align-items: center; border-radius: 4px; color: var(--gray-11); cursor: pointer; display: flex;
+  font-size: 13px; gap: 8px; min-height: 24px; padding: 0 8px 0 38px;
+}
+.ws-agent .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-agent .when { color: var(--gray-9); flex-shrink: 0; font-size: 11px; margin-left: auto; }
+.ws-agent:hover { background: var(--gray-a3); }
+.ws-agent.active { background: var(--gray-a4); color: var(--gray-12); }
+.version-row { color: var(--gray-9); font-size: 11px; padding: 4px 16px 10px; }
+
+.main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.topbar { align-items: center; border-bottom: 1px solid var(--gray-a4); display: flex; flex-shrink: 0; gap: 10px; height: 40px; padding: 0 12px; }
+.topbar .chip-btn { align-items: center; border: 1px solid var(--gray-a4); border-radius: 4px; color: var(--gray-11); display: flex; height: 24px; justify-content: center; width: 24px; }
+.topbar .branch { align-items: center; color: var(--gray-12); display: flex; font-family: var(--mono); font-size: 12px; gap: 8px; }
+.topbar .branch svg { color: var(--gray-10); }
+.topbar .branch .arrow { color: var(--gray-9); }
+.topbar .spacer { flex: 1; }
+.topbar .diffstat { color: var(--gray-10); display: flex; font-family: var(--mono); font-size: 12px; gap: 6px; }
+.topbar .icon { color: var(--gray-11); }
+.plus { color: var(--green-11); }
+.minus { color: var(--red-11); }
+
+.panels { display: flex; flex: 1; min-height: 0; }
+.section { display: flex; flex-direction: column; min-width: 0; }
+.section-left { border-right: 1px solid var(--gray-a4); flex-shrink: 0; width: 232px; }
+.section-center { flex: 1; }
+
+/* ---------- Section header (SectionHeader.module.scss) ---------- */
+.sh { align-items: center; background: var(--gray-2); display: flex; flex-shrink: 0; gap: 8px; height: 34px; overflow: hidden; }
+.strip-wrap { display: flex; min-width: 0; position: relative; }
+.tabs {
+  align-items: center; display: flex; gap: 4px; min-width: 0; overflow-x: auto; overflow-y: hidden;
+  padding: 4px 8px; position: relative; scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  align-items: center; border-radius: 4px; color: var(--gray-a10); cursor: pointer; display: flex;
+  flex-shrink: 0; font-size: 12px; gap: 4px; padding: 4px 8px; user-select: none;
+  transition: background-color 0.1s, color 0.1s;
+}
+.tab:hover { background: var(--gray-a3); }
+.tab.active, .tab.active:hover { background: var(--gray-4); color: var(--gray-12); }
+.tab .dotslot { align-items: center; display: flex; flex-shrink: 0; }
+.tab .label { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .close { align-items: center; border-radius: 3px; color: var(--gray-9); display: flex; flex-shrink: 0; height: 16px; justify-content: center; width: 16px; }
+.tab .close:hover { background: var(--gray-a4); color: var(--gray-12); }
+.hbtn {
+  align-items: center; border-radius: 4px; color: var(--gray-a10); display: flex; flex-shrink: 0;
+  gap: 4px; height: 24px; justify-content: center; min-width: 24px; padding: 0 4px;
+}
+.hbtn:hover, .hbtn.open { background: var(--gray-a4); color: var(--gray-12); }
+.controls { align-items: center; display: flex; flex-grow: 1; flex-shrink: 0; gap: 8px; justify-content: flex-end; padding-right: 8px; }
+
+/* ---------- Center body: chat ---------- */
+.center-body { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.chat { display: flex; flex: 1; justify-content: center; min-height: 0; overflow: hidden; padding: 24px 32px 0; }
+.chat-col { display: flex; flex-direction: column; gap: 14px; max-width: 720px; width: 100%; }
+.bubble { background: var(--gray-a3); border-radius: 8px; color: var(--gray-12); font-size: 14px; line-height: 1.5; padding: 10px 14px; }
+.bubble .time { color: var(--gray-9); display: block; font-size: 12px; margin-top: 4px; }
+.agent-md { color: var(--gray-12); display: flex; flex-direction: column; font-size: 14px; gap: 10px; line-height: 1.55; }
+.agent-md b { font-weight: 600; }
+.tool { align-items: center; color: var(--gray-10); display: flex; font-size: 13px; gap: 8px; }
+.tool code { color: var(--gray-11); }
+.tool .muted { color: var(--gray-9); }
+.status-line { align-items: center; color: var(--gray-10); display: flex; font-size: 13px; gap: 8px; }
+.shimmer {
+  animation: shimmer 2.2s linear infinite; background: linear-gradient(90deg, var(--gray-9) 0%, var(--gray-12) 50%, var(--gray-9) 100%);
+  background-clip: text; background-size: 200% 100%; color: transparent; -webkit-background-clip: text;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.ask { background: var(--gray-a2); border: 1px solid var(--gray-a5); border-radius: 8px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.ask-h { align-items: center; color: var(--gray-11); display: flex; font-size: 12px; gap: 8px; }
+.ask-actions { display: flex; gap: 8px; }
+.err { align-items: center; color: var(--red-11); display: flex; font-size: 13px; gap: 8px; }
+.meta { color: var(--gray-9); font-family: var(--mono); font-size: 11px; }
+.intro { color: var(--gray-10); display: flex; flex-direction: column; font-size: 14px; gap: 14px; }
+.intro code { background: var(--gray-a3); border-radius: 3px; color: var(--gray-12); padding: 1px 4px; }
+
+.composer-wrap { display: flex; flex-shrink: 0; justify-content: center; padding: 0 32px 8px; }
+.composer-col { max-width: 760px; width: 100%; }
+.composer { background: var(--gray-1); border: 1px solid var(--gray-a6); border-radius: 10px; display: flex; flex-direction: column; gap: 22px; padding: 12px 14px; }
+.composer .ph { color: var(--gray-9); font-size: 14px; }
+.composer .row { align-items: center; color: var(--gray-10); display: flex; gap: 12px; }
+.composer .row .spacer { flex: 1; }
+.composer .model { align-items: center; color: var(--gray-11); display: flex; font-size: 13px; gap: 4px; }
+.composer .send { align-items: center; background: var(--gray-a4); border-radius: 6px; color: var(--gray-11); display: flex; height: 28px; justify-content: center; width: 28px; }
+.composer-hints { color: var(--gray-9); display: flex; font-size: 12px; justify-content: space-between; padding: 6px 2px 0; }
+
+.btn { align-items: center; border-radius: 4px; display: inline-flex; font-size: 13px; font-weight: 500; gap: 6px; height: 28px; padding: 0 10px; }
+.btn.primary { background: var(--indigo-9); color: white; }
+.btn.soft { background: var(--gray-a3); color: var(--gray-11); }
+
+/* ---------- Left section body: file tree (default) ---------- */
+.tree { color: var(--gray-11); display: flex; flex-direction: column; font-size: 13px; gap: 2px; padding: 8px; }
+.tree .row { align-items: center; border-radius: 4px; display: flex; gap: 6px; padding: 3px 6px; }
+.tree .row svg { color: var(--gray-9); }
+.searchbox { align-items: center; border: 1px solid var(--gray-a4); border-radius: 4px; color: var(--gray-9); display: flex; font-size: 12px; gap: 6px; padding: 4px 8px; }
+.tree .searchbox { margin-bottom: 6px; }
+
+/* ---------- Shared agent rows (A list, B panel, E fold) ---------- */
+.agrp-h { align-items: center; color: var(--gray-10); display: flex; font-size: 12px; gap: 6px; padding: 10px 10px 4px; }
+.agrp-h .n { color: var(--gray-9); }
+.agrp-h svg { color: var(--gray-9); }
+.arow {
+  align-items: center; border-radius: 6px; column-gap: 8px; cursor: pointer; display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto; padding: 6px 10px; row-gap: 1px;
+}
+.arow .sdot { grid-column: 1; grid-row: 1; }
+.arow .a-name { color: var(--gray-12); font-size: 13px; grid-column: 2; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arow .a-when { align-items: center; color: var(--gray-9); display: flex; font-size: 11px; gap: 4px; grid-column: 3; grid-row: 1; }
+.arow .a-act { color: var(--gray-10); font-size: 12px; grid-column: 2 / 4; grid-row: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arow:hover { background: var(--gray-a3); }
+.arow.sel { background: var(--gray-a4); }
+.arow.current .a-when { color: var(--gray-11); }
+
+/* ---------- A: strip cues, list button, agent list menu ---------- */
+.tabs.clip-left { mask-image: linear-gradient(90deg, transparent 0, #000 44px); }
+.tabs.clip-right { mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent 100%); }
+.tabs.clip-left.clip-right { mask-image: linear-gradient(90deg, transparent 0, #000 44px, #000 calc(100% - 44px), transparent 100%); }
+.edge-chip {
+  align-items: center; background: var(--gray-4); border: 1px solid var(--gray-a6); border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); color: var(--gray-12); display: flex; font-size: 11px;
+  font-weight: 500; gap: 4px; height: 20px; padding: 0 6px; position: absolute; top: 7px; z-index: 2;
+}
+.edge-chip[hidden] { display: none; }
+.edge-chip.left { left: 4px; }
+.edge-chip.right { right: 4px; }
+.edge-chip svg:not(.sdot) { color: var(--gray-10); }
+.edge-chip:hover { background: var(--gray-5); }
+.list-btn .n { font-size: 12px; font-variant-numeric: tabular-nums; }
+.attn-dot { background: var(--yellow-9); border-radius: 50%; height: 6px; margin-left: -2px; width: 6px; }
+
+.popover {
+  background: var(--panel-solid); border: 1px solid var(--gray-a5); border-radius: 8px; box-shadow: var(--shadow-menu);
+  display: flex; flex-direction: column; overflow: hidden; position: fixed; z-index: 1001;
+}
+.menu { max-height: min(700px, calc(100vh - 110px)); width: 384px; }
+.menu-search { align-items: center; color: var(--gray-10); display: flex; flex-shrink: 0; gap: 8px; padding: 10px 12px; }
+.menu-search input { color: var(--gray-12); flex: 1; font-size: 13px; }
+.menu-search input::placeholder { color: var(--gray-9); }
+.menu-search kbd { color: var(--gray-9); font-size: 11px; }
+.pop-divider { background: var(--gray-a4); flex-shrink: 0; height: 1px; }
+.menu-list { overflow: hidden auto; padding: 0 6px 6px; }
+.menu-foot { border-top: 1px solid var(--gray-a3); color: var(--gray-9); display: flex; flex-shrink: 0; font-size: 11px; gap: 14px; padding: 8px 12px; }
+.menu-foot kbd { color: var(--gray-10); }
+.empty { color: var(--gray-9); font-size: 13px; padding: 16px 10px; }
+
+/* ---------- B1: agents panel ---------- */
+.ap { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.ap-top { align-items: center; display: flex; gap: 6px; padding: 8px 8px 2px; }
+.ap-top .searchbox { flex: 1; }
+.ap-list { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 4px 8px; }
+.ap .agrp-h { padding: 10px 8px 4px; }
+.ap .arow { padding: 5px 8px; }
+.ap .arow .a-name { -webkit-box-orient: vertical; display: -webkit-box; -webkit-line-clamp: 2; white-space: normal; }
+
+/* ---------- C: quick switcher ---------- */
+.scrim { background: rgba(0, 0, 0, 0.4); inset: 0; position: fixed; z-index: 1000; }
+.switcher { left: 50%; top: 15%; transform: translateX(-50%); width: 560px; }
+.switcher .pal-head { align-items: center; display: flex; gap: 12px; padding: 14px 18px; }
+.switcher .pal-head input { color: var(--gray-12); flex: 1; font-size: 16px; }
+.switcher .pal-head input::placeholder { color: var(--gray-9); }
+.switcher .grp-h { color: var(--gray-10); font-size: 12px; padding: 10px 12px 4px; }
+.switcher .list { padding: 0 8px 8px; }
+.srow { align-items: center; border-radius: 6px; cursor: pointer; display: flex; gap: 10px; padding: 7px 10px; }
+.srow .s-name { color: var(--gray-12); flex-shrink: 0; font-size: 14px; max-width: 56%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .s-act { color: var(--gray-10); flex: 1; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .s-trail { color: var(--gray-9); flex-shrink: 0; font-size: 11px; }
+.srow:hover { background: var(--gray-a3); }
+.srow.sel { background: var(--gray-a4); }
+.switcher-foot { align-items: center; border-top: 1px solid var(--gray-a3); color: var(--gray-9); display: flex; font-size: 11px; gap: 14px; padding: 9px 18px; }
+.switcher-foot kbd { color: var(--gray-10); }
+.switcher-foot .spacer { flex: 1; }
+
+/* ---------- D: board ---------- */
+.board-tab .count { color: var(--gray-9); font-size: 11px; }
+.tab.board-tab.active .count { color: var(--gray-11); }
+.tab-sep { background: var(--gray-a5); flex-shrink: 0; height: 16px; margin: 0 2px; width: 1px; }
+.board-wrap { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 14px 18px 18px; }
+.board-head { align-items: baseline; display: flex; gap: 10px; margin-bottom: 12px; }
+.board-head .t { font-size: 15px; font-weight: 600; }
+.board-head .s { color: var(--gray-10); font-size: 13px; }
+.board-head .spacer { flex: 1; }
+.seg { background: var(--gray-a3); border-radius: 6px; display: flex; gap: 2px; padding: 2px; }
+.seg button { border-radius: 4px; color: var(--gray-10); font-size: 12px; padding: 3px 8px; }
+.seg button.on { background: var(--gray-5); color: var(--gray-12); }
+.board { display: grid; flex: 1; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.col { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; overflow: hidden auto; scrollbar-width: none; }
+.col-h { align-items: center; color: var(--gray-11); display: flex; font-size: 12px; font-weight: 500; gap: 7px; padding: 2px 2px 4px; }
+.col-h .n { color: var(--gray-9); font-weight: 400; }
+.card {
+  background: var(--gray-a2); border: 1px solid var(--gray-a4); border-radius: 8px; cursor: pointer;
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+}
+.card:hover { background: var(--gray-a3); border-color: var(--gray-a6); }
+.card.current { border-color: var(--gray-a7); }
+.card-top { align-items: center; display: flex; gap: 8px; }
+.card-name { flex: 1; font-size: 13px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-when { color: var(--gray-9); flex-shrink: 0; font-size: 11px; }
+.card-act { color: var(--gray-10); font-size: 12px; }
+.card-body { -webkit-box-orient: vertical; color: var(--gray-11); display: -webkit-box; font-size: 12px; -webkit-line-clamp: 2; line-height: 1.45; overflow: hidden; }
+.card-foot { align-items: center; color: var(--gray-9); display: flex; font-family: var(--mono); font-size: 11px; gap: 8px; }
+.card-foot .spacer { flex: 1; }
+.card-foot .open { align-items: center; color: var(--gray-10); display: flex; font-family: var(--font); gap: 3px; visibility: hidden; }
+.card:hover .card-foot .open { visibility: visible; }
+.card.compact { gap: 0; padding: 8px 12px; }
+.card.compact .card-act, .card.compact .card-body, .card.compact .card-foot { display: none; }
+
+/* ---------- E: strip layouts ---------- */
+.sh.wrap { align-items: flex-start; height: auto; }
+.sh.wrap .tabs { flex-wrap: wrap; overflow: visible; }
+.sh.wrap .controls, .sh.wrap > .hbtn { margin-top: 5px; }
+.sh.shrink .strip-wrap { flex: 1 1 auto; }
+.sh.shrink .controls { flex-grow: 0; }
+.tabs.shrink { overflow: hidden; width: 100%; }
+.tabs.shrink .tab { flex: 1 1 0; max-width: 228px; min-width: 34px; }
+.tabs.shrink .tab .label { flex: 1; min-width: 0; text-overflow: clip; }
+.tabs.shrink .tab:not(.active) .close { display: none; }
+.tabs.shrink .tab.active { flex: 0 0 auto; }
+.fold-chip {
+  align-items: center; border: 1px dashed var(--gray-a6); border-radius: 4px; color: var(--gray-11); display: flex;
+  font-size: 12px; gap: 6px; height: 24px; padding: 0 8px;
+}
+.fold-chip:hover, .fold-chip.open { background: var(--gray-a4); border-style: solid; color: var(--gray-12); }
+.fold { width: 300px; }
+.fold .fold-h { color: var(--gray-10); font-size: 12px; padding: 10px 12px 4px; }
+.fold .menu-list { padding-top: 0; }
+
+/* ---------- Mock chrome (hidden with ?bare=1) ---------- */
+#chrome {
+  align-items: center; bottom: 12px; display: flex; flex-direction: column; gap: 8px;
+  left: 50%; position: fixed; transform: translateX(-50%); z-index: 2000;
+}
+#caption {
+  background: var(--gray-3); border: 1px solid var(--gray-a5); border-radius: 8px; box-shadow: var(--shadow-menu);
+  color: var(--gray-11); font-size: 12.5px; line-height: 1.45; max-width: 880px; padding: 8px 12px; width: max-content;
+}
+#caption b { color: var(--gray-12); font-weight: 600; }
+#nav {
+  align-items: center; background: var(--gray-3); border: 1px solid var(--gray-a5); border-radius: 999px;
+  box-shadow: var(--shadow-menu); display: flex; gap: 2px; padding: 4px; white-space: nowrap;
+}
+#nav a { border-radius: 999px; color: var(--gray-11); font-size: 12px; padding: 4px 9px; text-decoration: none; }
+#nav a:hover { background: var(--gray-a3); color: var(--gray-12); }
+#nav a.on { background: var(--gray-a5); color: var(--gray-12); }
+#nav .g { color: var(--gray-9); font-size: 11px; font-weight: 600; padding: 0 2px 0 10px; }
+body.bare #chrome { display: none; }
+</style>
+</head>
+<body>
+
+<div id="shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <div class="topbar" id="topbar"></div>
+    <div class="panels">
+      <section class="section section-left">
+        <div class="sh" id="left-header"></div>
+        <div class="center-body" id="left-body"></div>
+      </section>
+      <section class="section section-center">
+        <div class="sh" id="center-header"></div>
+        <div class="center-body" id="center-body"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="overlay-root"></div>
+
+<div id="chrome">
+  <div id="caption"></div>
+  <nav id="nav"></nav>
+</div>
+
+<script>
+// ---------- Sample data ----------
+// mins: minutes since the agent's last change (running agents: how long they have run).
+const AGENTS = [
+  { id: "a1", name: "Claude 1", status: "read", mins: 120, diff: "",
+    activity: "Explained how drafts sync today",
+    prompt: "How do drafts sync between the editor and the server today?",
+    last: "Drafts sync by snapshot: the editor posts the whole draft every 5 seconds, and the server keeps only the latest copy, so there is no history to merge against." },
+  { id: "a2", name: "Map current sync call sites", status: "unread", mins: 12, diff: "+214 −0",
+    activity: "Wrote docs/sync-callsites.md",
+    prompt: "Find every call site that reads or writes draft sync state and write them up in docs/sync-callsites.md.",
+    last: "Found 37 call sites across 9 files and wrote them up in docs/sync-callsites.md, grouped by read path and write path." },
+  { id: "a3", name: "plan-sync-protocol", status: "waiting", mins: 3, diff: "+48 −2",
+    activity: "Asked: dedupe deltas by sequence number or content hash?",
+    prompt: "Design the wire protocol for draft deltas. It has to resume cleanly after a dropped connection.",
+    last: "Should deltas be deduplicated by sequence number or by content hash? Sequence numbers are simpler; hashes survive a journal rebuild." },
+  { id: "a4", name: "plan-sync-storage", status: "running", mins: 6, diff: "+96 −11",
+    activity: "Editing docs/sync/storage.md",
+    prompt: "Plan the storage layer for the new sync engine: journal format, compaction, and how drafts survive a restart. Write the plan to docs/sync/storage.md before touching code.",
+    last: "Drafting the journal format: append-only segments with a footer index, compacted once a segment passes 4 MB." },
+  { id: "a5", name: "plan-sync-transport", status: "running", mins: 2, diff: "+31 −4",
+    activity: "Running pytest tests/sync -k transport",
+    prompt: "Pick a transport for server-to-client deltas and measure the reconnect cost of each option.",
+    last: "Comparing WebSocket frames with server-sent events for deltas; measuring reconnect cost on a flaky network." },
+  { id: "a6", name: "Prototype CRDT merge for drafts", status: "error", mins: 8, diff: "+402 −37",
+    activity: "pnpm test failed: 3 of 41 tests failing",
+    prompt: "Prototype a CRDT merge for concurrent draft edits and get the existing draft tests passing.",
+    last: "The merge prototype fails 3 of 41 tests: concurrent deletes inside one paragraph bring deleted text back." },
+  { id: "a7", name: "Fix flaky reconnect test", status: "read", mins: 60, diff: "+9 −6",
+    activity: "Fixed; 200 consecutive runs passed",
+    prompt: "test_reconnect_resumes_stream fails about 1 run in 20 on CI. Find out why and fix it.",
+    last: "Replaced the fixed sleep with a wait on the reconnect event; 200 consecutive runs passed." },
+  { id: "a8", name: "Benchmark journal compaction", status: "running", mins: 11, diff: "+120 −0",
+    activity: "Profiling compaction at 50k events",
+    prompt: "Benchmark journal compaction at 10k, 50k, and 200k events. Report time and peak memory.",
+    last: "Baseline: compacting 50k events takes 1.8 s and peaks at 310 MB. Trying a streaming rewrite next." },
+  { id: "a9", name: "Review PR 541 feedback", status: "waiting", mins: 1, diff: "+58 −41",
+    activity: "Wants to push 3 commits",
+    prompt: "Address the review comments on PR 541 and push once the tests pass.",
+    last: "I addressed all 6 review comments in 3 commits and the tests pass. Push them to the PR branch?" },
+  { id: "a10", name: "Write sync migration guide", status: "unread", mins: 5, diff: "+162 −0",
+    activity: "Wrote docs/sync-migration.md",
+    prompt: "Write a migration guide for extension authors moving to the new sync API.",
+    last: "Wrote docs/sync-migration.md: what changes for extension authors, with before-and-after snippets." },
+  { id: "a11", name: "Claude 2", status: "read", mins: 40, diff: "",
+    activity: "No messages yet", prompt: "", last: "" },
+  { id: "a12", name: "Audit sync error messages", status: "running", mins: 1, diff: "",
+    activity: "Reading web/errors.ts",
+    prompt: "List every user-facing sync error, where it is raised, and whether it tells the user how to recover.",
+    last: "14 user-facing sync errors so far; 3 of them give no hint about how to recover." },
+  { id: "a13", name: "Remove legacy poller", status: "read", mins: 180, diff: "+3 −388",
+    activity: "Removed the snapshot poller and its flag",
+    prompt: "Remove the 5-second snapshot poller and its settings flag now that deltas are on by default.",
+    last: "Deleted the snapshot poller and its settings flag; all unit tests pass." },
+  { id: "a14", name: "Draft release notes", status: "running", mins: 3, diff: "+44 −0",
+    activity: "Writing the release notes draft",
+    prompt: "Draft user-facing release notes for the sync engine.",
+    last: "Drafting notes around three themes: faster saves, offline edits, and the new conflict banner." },
+];
+const BY_ID = Object.fromEntries(AGENTS.map((agent) => [agent.id, agent]));
+// Most-recently-used order for the quick switcher; the current agent comes first.
+const MRU = ["a4", "a9", "a3", "a6", "a2", "a10", "a5", "a8", "a12", "a14", "a7", "a1", "a13", "a11"];
+const NEEDS_YOU = new Set(["waiting", "error"]);
+const GROUPS = [
+  { title: "Needs you", statuses: ["waiting", "error"] },
+  { title: "Running", statuses: ["running"] },
+  { title: "Finished", statuses: ["unread", "read"] },
+];
+
+// ---------- States ----------
+const STATES = {
+  today: {
+    nav: "Today",
+    caption: "<b>Today, with #558.</b> The wheel scrolls the strip, but with 14 agents most tabs are off-screen, long names truncate at 180px, and nothing says which hidden agent needs you.",
+  },
+  "a-cues": {
+    group: "A", nav: "Cues", strip: { fades: true, chips: true, listButton: true }, scroll: { tab: "a4", offset: 60 },
+    caption: "<b>A1 · Strip cues.</b> Fades mark the clipped edges, and a chip on each edge counts hidden agents that need you (click to jump there). The list button holds every agent.",
+  },
+  "a-menu": {
+    group: "A", nav: "List", strip: { fades: true, chips: true, listButton: true }, scroll: { tab: "a4", offset: 60 }, overlay: "menu",
+    caption: "<b>A2 · Agent list</b> (⌘⇧A, like a browser's tab search). Every agent with its full name, status, and latest activity, grouped by what needs you first.",
+  },
+  "a-filter": {
+    group: "A", nav: "Filter", strip: { fades: true, chips: true, listButton: true }, scroll: { tab: "a4", offset: 60 }, overlay: "menu", query: "plan",
+    caption: "<b>A3 · Filtering.</b> Typing narrows the list; ↵ opens the top match and scrolls its tab into view.",
+  },
+  "b-panel": {
+    group: "B", nav: "Panel", left: "agents",
+    caption: "<b>B1 · Agents panel</b>, here in the left section. A vertical list never truncates names and scales to dozens of agents. Tabs could then become optional.",
+  },
+  "b-sidebar": {
+    group: "B", nav: "Sidebar", sidebarTree: true,
+    caption: "<b>B2 · Agents in the sidebar,</b> nested under the open workspace: no new panel, and the same tree can show other workspaces' agents.",
+  },
+  "c-switcher": {
+    group: "C", nav: "⌃⇥ Switcher", overlay: "switcher",
+    caption: "<b>C1 · ⌃⇥ switcher</b> in most-recently-used order. Tap ⌃⇥ to flip back to the previous agent; hold ⌃ and press ⇥ to walk the list; release to switch.",
+  },
+  "c-search": {
+    group: "C", nav: "Search", overlay: "switcher", query: "sync",
+    caption: "<b>C2 · Typing</b> while the switcher is open filters it.",
+  },
+  "d-board": {
+    group: "D", nav: "Board", strip: { boardTab: true }, center: "board",
+    caption: "<b>D · All-agents board,</b> pinned as the first tab: columns by state, each card showing the agent's latest message. Click a card to open the agent.",
+  },
+  "e-wrap": {
+    group: "E", nav: "Wrap", strip: { mode: "wrap" },
+    caption: "<b>E1 · Wrap</b> tabs onto more rows: every agent stays visible, at the cost of vertical space that grows with the agent count.",
+  },
+  "e-shrink": {
+    group: "E", nav: "Shrink", strip: { mode: "shrink" },
+    caption: "<b>E2 · Shrink to fit,</b> as browsers do: every status dot stays visible, names shrink to a few letters (hover for the full name), and the active tab keeps its full name.",
+  },
+  "e-fold": {
+    group: "E", nav: "Fold", strip: { fold: true }, overlay: "fold",
+    caption: "<b>E3 · Fold</b> agents that are done and already read into one chip, so the strip keeps only agents with something going on.",
+  },
+};
+
+// ---------- Icons (lucide) and status dots ----------
+const ICONS = {
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  maximize: '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  branch: '<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+  command: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
+  layouts: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>',
+  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  bug: '<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/>',
+  sidebarToggle: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+  panelLeft: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+  panelBottom: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
+  panelRight: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  arrowRight: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
+  listTodo: '<rect width="6" height="6" x="3" y="5" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+  circleX: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+};
+const icon = (name, size = 14) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+
+const DOT_FILL = { waiting: "var(--yellow-9)", error: "var(--red-9)", unread: "var(--green-9)", read: "var(--gray-8)" };
+// Mirrors AgentStatusDot: a pulsing ring for running, a plain dot otherwise.
+const dot = (status, size = 8) =>
+  status === "running"
+    ? `<svg class="sdot" width="${size}" height="${size}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="var(--blue-ring)"><animate attributeName="r" values="40;48;40" dur="2s" repeatCount="indefinite"/></circle><circle cx="50" cy="50" r="25" fill="var(--blue-9)"/></svg>`
+    : `<svg class="sdot" width="${size}" height="${size}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="35" fill="${DOT_FILL[status]}"/></svg>`;
+
+const escapeHtml = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const highlight = (text, query) => {
+  const at = query === "" ? -1 : text.toLowerCase().indexOf(query.toLowerCase());
+  if (at < 0) return escapeHtml(text);
+  return escapeHtml(text.slice(0, at)) + "<mark>" + escapeHtml(text.slice(at, at + query.length)) + "</mark>" + escapeHtml(text.slice(at + query.length));
+};
+const matchesQuery = (agent, query) => agent.name.toLowerCase().includes(query.toLowerCase());
+const ago = (agent) => (agent.mins < 60 ? `${agent.mins}m` : `${Math.round(agent.mins / 60)}h`);
+// The wall-clock time an agent's prompt was sent, counting back from 11:00 AM.
+const clock = (agent) => {
+  const minutes = 11 * 60 - agent.mins - 4;
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")} AM`;
+};
+// A group's agents in the group's status order, then newest change first; running
+// agents keep their tab order.
+const groupAgents = (group, agents) =>
+  agents
+    .filter((agent) => group.statuses.includes(agent.status))
+    .sort((a, b) => {
+      const byStatus = group.statuses.indexOf(a.status) - group.statuses.indexOf(b.status);
+      if (byStatus !== 0) return byStatus;
+      return a.status === "running" ? 0 : a.mins - b.mins;
+    });
+
+// ---------- App state ----------
+const params = new URLSearchParams(location.search);
+const stateName = STATES[params.get("state")] ? params.get("state") : "today";
+const cfg = STATES[stateName];
+const app = {
+  activeId: "a4",
+  centerView: cfg.center ?? "chat",
+  overlay: cfg.overlay ?? null,
+  query: cfg.query ?? "",
+  sel: cfg.overlay === "switcher" && !cfg.query ? 1 : 0,
+  rows: [],
+};
+if (params.get("bare")) document.body.classList.add("bare");
+
+// ---------- Sidebar and top bar ----------
+const renderSidebar = () => {
+  const tree = cfg.sidebarTree
+    ? AGENTS.map((agent) => `
+        <div class="ws-agent${agent.id === app.activeId && app.centerView === "chat" ? " active" : ""}" data-agent="${agent.id}" title="${escapeHtml(agent.name)}">
+          ${dot(agent.status)}<span class="name">${escapeHtml(agent.name)}</span>
+          ${NEEDS_YOU.has(agent.status) ? `<span class="when">${ago(agent)}</span>` : ""}
+        </div>`).join("")
+    : "";
+  document.getElementById("sidebar").innerHTML = `
+    <div class="win-controls">${icon("sidebarToggle", 16)}</div>
+    <nav class="nav-group">
+      <div class="nav-item">${icon("home", 16)}Home<span class="sc">⌘.</span></div>
+      <div class="nav-item">${icon("command", 16)}Commands<span class="sc">⌘K</span></div>
+      <div class="nav-item">${icon("layouts", 16)}Layouts<span class="sc">⌘⇧L</span></div>
+      <div class="nav-item">${icon("plus", 16)}New Workspace<span class="sc">⌘T</span></div>
+    </nav>
+    <div class="repo-list">
+      <div class="repo-header">${icon("chevronDown", 14)}sculptor<span class="spacer"></span>${icon("plus", 14)}</div>
+      <div class="ws-row active">
+        ${cfg.sidebarTree ? `<span class="disclosure">${icon("chevronDown", 12)}</span>` : ""}
+        ${dot("running")}Sync engine rewrite
+        ${cfg.sidebarTree ? `<span class="count">${AGENTS.length}</span>` : ""}
+      </div>
+      ${tree}
+      <div class="ws-row">${cfg.sidebarTree ? `<span class="disclosure">${icon("chevronRight", 12)}</span>` : ""}${dot("waiting")}Settings page polish</div>
+      <div class="ws-row">${cfg.sidebarTree ? `<span class="disclosure">${icon("chevronRight", 12)}</span>` : ""}${dot("read")}Sidebar drag fix</div>
+      <div class="repo-header" style="margin-top: 4px;">${icon("chevronRight", 14)}docs-site<span class="spacer"></span>${icon("plus", 14)}</div>
+    </div>
+    <nav class="nav-group">
+      <div class="nav-item">${icon("plus", 16)}Add repo</div>
+      <div class="nav-item">${icon("settings", 16)}Settings<span class="sc">⌘,</span></div>
+      <div class="nav-item">${icon("bug", 16)}Report a bug</div>
+    </nav>
+    <div class="version-row">0.49.0</div>`;
+};
+
+const renderTopbar = () => {
+  document.getElementById("topbar").innerHTML = `
+    <span class="chip-btn">${icon("panelLeft", 14)}</span>
+    <span class="branch">${icon("branch", 13)}imbue/sync-engine-rewrite <span class="arrow">→</span> main ${icon("chevronDown", 12)}</span>
+    <span class="spacer"></span>
+    <span class="diffstat"><span class="plus">+1,187</span><span class="minus">−489</span><span>· 23 files</span></span>
+    <span class="icon">${icon("panelBottom", 15)}</span>
+    <span class="icon">${icon("panelRight", 15)}</span>`;
+};
+
+// ---------- Left section ----------
+const agentRow = (agent, { selected, query }) => `
+  <div class="arow${selected ? " sel" : ""}${agent.id === app.activeId ? " current" : ""}" data-agent="${agent.id}" title="${escapeHtml(agent.name)}">
+    ${dot(agent.status)}
+    <span class="a-name">${highlight(agent.name, query)}</span>
+    <span class="a-when">${agent.id === app.activeId ? icon("check", 12) : ""}${ago(agent)}</span>
+    <span class="a-act">${escapeHtml(agent.activity)}</span>
+  </div>`;
+
+// Renders grouped rows and records their order in app.rows for keyboard selection.
+const groupedRows = (query, { counts = true } = {}) => {
+  app.rows = [];
+  let html = "";
+  for (const group of GROUPS) {
+    const agents = groupAgents(group, AGENTS.filter((agent) => matchesQuery(agent, query)));
+    if (agents.length === 0) continue;
+    html += `<div class="agrp-h">${group.title}${counts ? `<span class="n">${agents.length}</span>` : ""}</div>`;
+    for (const agent of agents) {
+      html += agentRow(agent, { selected: app.overlay !== null && app.rows.length === app.sel, query });
+      app.rows.push(agent.id);
+    }
+  }
+  return html === "" ? `<div class="empty">No agents match “${escapeHtml(query)}”</div>` : html;
+};
+
+const renderLeft = () => {
+  const showAgents = cfg.left === "agents";
+  const names = showAgents ? ["Agents", "Files", "Changes", "Commits"] : ["Files", "Changes", "Commits"];
+  document.getElementById("left-header").innerHTML = `
+    <div class="strip-wrap"><div class="tabs" role="tablist">
+      ${names.map((name, index) => `<div class="tab${index === 0 ? " active" : ""}"><span class="label">${name}</span><span class="close">${icon("x", 12)}</span></div>`).join("")}
+    </div></div>
+    <button class="hbtn">${icon("plus", 14)}</button>
+    <div class="controls"><button class="hbtn">${icon("maximize", 14)}</button></div>`;
+  document.getElementById("left-body").innerHTML = showAgents
+    ? `<div class="ap">
+        <div class="ap-top"><div class="searchbox">${icon("search", 12)}Filter agents</div><button class="hbtn" title="New agent">${icon("plus", 14)}</button></div>
+        <div class="ap-list">${groupedRows("")}</div>
+      </div>`
+    : `<div class="tree">
+        <div class="searchbox">${icon("search", 12)}Search files…</div>
+        <div class="row">${icon("chevronDown", 13)}${icon("folder", 13)}sculptor</div>
+        <div class="row" style="padding-left: 20px;">${icon("chevronRight", 13)}${icon("folder", 13)}storage</div>
+        <div class="row" style="padding-left: 20px;">${icon("chevronRight", 13)}${icon("folder", 13)}sync</div>
+        <div class="row" style="padding-left: 20px;">${icon("chevronRight", 13)}${icon("folder", 13)}web</div>
+        <div class="row">${icon("chevronDown", 13)}${icon("folder", 13)}docs</div>
+        <div class="row" style="padding-left: 39px;">${icon("file", 13)}sync-callsites.md</div>
+        <div class="row" style="padding-left: 39px;">${icon("file", 13)}sync-migration.md</div>
+        <div class="row" style="padding-left: 20px;">${icon("file", 13)}justfile</div>
+        <div class="row" style="padding-left: 20px;">${icon("file", 13)}README.md</div>
+      </div>`;
+};
+
+// ---------- Center section header (the agent tab strip) ----------
+const stripConfig = () => cfg.strip ?? {};
+// Folded agents leave the strip, except the active one, which always keeps a tab.
+const isFolded = (agent) => stripConfig().fold === true && agent.status === "read" && agent.id !== app.activeId;
+
+const tabHtml = (agent) => `
+  <div class="tab${app.centerView === "chat" && agent.id === app.activeId ? " active" : ""}" role="tab" data-agent="${agent.id}" title="${escapeHtml(agent.name)}">
+    <span class="dotslot">${dot(agent.status)}</span>
+    <span class="label">${escapeHtml(agent.name)}</span>
+    <span class="close">${icon("x", 12)}</span>
+  </div>`;
+
+const renderCenterHeader = () => {
+  const strip = stripConfig();
+  const header = document.getElementById("center-header");
+  const previousScrollLeft = document.getElementById("center-tabs")?.scrollLeft ?? 0;
+  header.className = "sh" + (strip.mode ? ` ${strip.mode}` : "");
+  const boardTab = strip.boardTab
+    ? `<div class="tab board-tab${app.centerView === "board" ? " active" : ""}" data-board="true">${icon("grid", 12)}<span class="label">All agents</span><span class="count">${AGENTS.length}</span></div><span class="tab-sep"></span>`
+    : "";
+  const folded = AGENTS.filter(isFolded);
+  const anyNeedsYou = AGENTS.some((agent) => NEEDS_YOU.has(agent.status));
+  header.innerHTML = `
+    <div class="strip-wrap">
+      <div class="tabs${strip.mode === "shrink" ? " shrink" : ""}" role="tablist" id="center-tabs">
+        ${boardTab}${AGENTS.filter((agent) => !isFolded(agent)).map(tabHtml).join("")}
+      </div>
+      ${strip.chips ? '<button class="edge-chip left" data-chip="left" hidden></button><button class="edge-chip right" data-chip="right" hidden></button>' : ""}
+    </div>
+    <button class="hbtn" title="New agent">${icon("plus", 14)}</button>
+    <div class="controls">
+      ${strip.fold ? `<button class="fold-chip${app.overlay === "fold" ? " open" : ""}" data-open="fold" id="fold-chip">${dot("read")}${folded.length} done${icon("chevronDown", 12)}</button>` : ""}
+      ${strip.listButton ? `<button class="hbtn list-btn${app.overlay === "menu" ? " open" : ""}" data-open="menu" id="list-btn" title="All agents (⌘⇧A)">${icon("list", 14)}<span class="n">${AGENTS.length}</span>${anyNeedsYou ? '<span class="attn-dot"></span>' : ""}</button>` : ""}
+      <button class="hbtn" title="Maximize section">${icon("maximize", 14)}</button>
+    </div>`;
+  document.getElementById("center-tabs").scrollLeft = previousScrollLeft;
+};
+
+// Fades and edge chips (A): which edges are clipped, and which hidden agents need you.
+const updateStripCues = () => {
+  const strip = stripConfig();
+  const tabs = document.getElementById("center-tabs");
+  if (tabs === null || !(strip.fades || strip.chips)) return;
+  const isClippedLeft = tabs.scrollLeft > 1;
+  const isClippedRight = tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1;
+  tabs.classList.toggle("clip-left", strip.fades === true && isClippedLeft);
+  tabs.classList.toggle("clip-right", strip.fades === true && isClippedRight);
+  if (!strip.chips) return;
+  const view = tabs.getBoundingClientRect();
+  const hidden = { left: [], right: [] };
+  for (const tab of tabs.querySelectorAll(".tab[data-agent]")) {
+    const agent = BY_ID[tab.dataset.agent];
+    if (!NEEDS_YOU.has(agent.status)) continue;
+    const box = tab.getBoundingClientRect();
+    const center = (box.left + box.right) / 2;
+    if (center < view.left + 44) hidden.left.push(agent);
+    else if (center > view.right - 44) hidden.right.push(agent);
+  }
+  for (const side of ["left", "right"]) {
+    const chip = document.querySelector(`.edge-chip.${side}`);
+    const agents = side === "left" ? hidden.left.reverse() : hidden.right;
+    chip.hidden = agents.length === 0;
+    if (agents.length === 0) continue;
+    const worst = agents.some((agent) => agent.status === "error") ? "error" : "waiting";
+    chip.dataset.agent = agents[0].id;
+    chip.title = `${agents.length} hidden agent${agents.length === 1 ? "" : "s"} need${agents.length === 1 ? "s" : ""} you: ${agents.map((agent) => agent.name).join(", ")}`;
+    chip.innerHTML = side === "left" ? `${icon("chevronLeft", 12)}${dot(worst)}${agents.length}` : `${dot(worst)}${agents.length}${icon("chevronRight", 12)}`;
+  }
+};
+
+const revealTab = (id, behavior) => {
+  const tabs = document.getElementById("center-tabs");
+  const tab = tabs?.querySelector(`.tab[data-agent="${id}"]`);
+  if (!tab) return;
+  const box = tab.getBoundingClientRect();
+  const view = tabs.getBoundingClientRect();
+  const margin = stripConfig().fades ? 48 : 8;
+  if (box.left < view.left + margin) tabs.scrollBy({ left: box.left - view.left - margin, behavior });
+  else if (box.right > view.right - margin) tabs.scrollBy({ left: box.right - view.right + margin, behavior });
+};
+
+// ---------- Center body: chat or board ----------
+const statusBlock = (agent) => {
+  switch (agent.status) {
+    case "running":
+      return `<div class="status-line">${dot("running", 10)}<span class="shimmer">${escapeHtml(agent.activity)}…</span></div>`;
+    case "waiting":
+      return `<div class="ask"><div class="ask-h">${dot("waiting")}Waiting for your answer</div><div>${escapeHtml(agent.last)}</div>
+        <div class="ask-actions"><button class="btn primary">Reply</button><button class="btn soft">Open diff</button></div></div>`;
+    case "error":
+      return `<div class="err">${icon("circleX", 14)}${escapeHtml(agent.activity)}</div>`;
+    default:
+      return `<div class="meta">1m 52s · 24,310 tokens · 6% context</div>`;
+  }
+};
+
+const transcript = (agent) => {
+  if (agent.prompt === "") {
+    return `<div class="intro">
+      <div>This is agent <code>${escapeHtml(agent.name)}</code> in workspace <code>Sync engine rewrite</code>.</div>
+      <div>All agents in this workspace share the same code and can see each other's changes.</div>
+      <div>Type <code>/sculptor:help</code> to ask a question.</div></div>`;
+  }
+  if (agent.id === "a4") {
+    return `<div class="bubble">${escapeHtml(agent.prompt)}<span class="time">${clock(agent)}</span></div>
+      <div class="agent-md">
+        <div>I'll start from how drafts are saved today, then propose the journal format.</div>
+        <div class="tool">${icon("eye", 13)}Read <code>storage/drafts.py</code></div>
+        <div class="tool">${icon("eye", 13)}Read <code>storage/snapshot.py</code></div>
+        <div class="tool">${icon("search", 13)}Grep <code>persist_draft</code><span class="muted">12 results</span></div>
+        <div>Every save rewrites the whole draft today, so restarts are cheap but each save costs the full draft size. The plan: an <b>append-only journal of deltas</b>, split into 4&nbsp;MB segments, each with a footer index, so a restart replays only the newest segment.</div>
+        <div class="tool">${icon("pencil", 13)}Edit <code>docs/sync/storage.md</code></div>
+      </div>
+      ${statusBlock(agent)}`;
+  }
+  return `<div class="bubble">${escapeHtml(agent.prompt)}<span class="time">${clock(agent)}</span></div>
+    ${agent.status === "waiting" ? "" : `<div class="agent-md"><div>${escapeHtml(agent.last)}</div></div>`}
+    ${statusBlock(agent)}`;
+};
+
+const chatHtml = () => `
+  <div class="chat"><div class="chat-col">${transcript(BY_ID[app.activeId])}</div></div>
+  <div class="composer-wrap"><div class="composer-col">
+    <div class="composer">
+      <span class="ph">Enter a prompt...</span>
+      <div class="row">${icon("plus", 15)}<span class="spacer"></span>${icon("listTodo", 15)}${icon("zap", 15)}
+        <span class="model">Opus 5 (1M) ${icon("chevronDown", 12)}</span>${icon("mic", 15)}<span class="send">${icon("arrowRight", 14)}</span></div>
+    </div>
+    <div class="composer-hints"><span>↑↓ navigate prompts</span><span>⌘↵ to send message</span></div>
+  </div></div>`;
+
+const cardHtml = (agent) => `
+  <div class="card${agent.status === "read" ? " compact" : ""}${agent.id === app.activeId ? " current" : ""}" data-agent="${agent.id}">
+    <div class="card-top">${dot(agent.status)}<span class="card-name">${escapeHtml(agent.name)}</span><span class="card-when">${ago(agent)}</span></div>
+    <div class="card-act">${escapeHtml(agent.activity)}</div>
+    ${agent.last ? `<div class="card-body">${escapeHtml(agent.last)}</div>` : ""}
+    <div class="card-foot">${agent.diff ? agent.diff.replace(/^(\+[\d,]+) (−[\d,]+)$/, '<span class="plus">$1</span><span class="minus">$2</span>') : ""}<span class="spacer"></span><span class="open">Open ${icon("arrowRight", 11)}</span></div>
+  </div>`;
+
+const boardHtml = () => {
+  const counts = GROUPS.map((group) => AGENTS.filter((agent) => group.statuses.includes(agent.status)).length);
+  const columns = GROUPS.map((group, index) => `
+    <div class="col">
+      <div class="col-h">${dot(group.statuses[0])}${group.title}<span class="n">${counts[index]}</span></div>
+      ${groupAgents(group, AGENTS).map(cardHtml).join("")}
+    </div>`).join("");
+  return `<div class="board-wrap">
+    <div class="board-head"><span class="t">All agents</span><span class="s">${AGENTS.length} agents · ${counts[0]} need you · ${counts[1]} running</span>
+      <span class="spacer"></span><div class="seg"><button class="on">By status</button><button>By tab order</button></div></div>
+    <div class="board">${columns}</div>
+  </div>`;
+};
+
+const renderCenterBody = () => {
+  document.getElementById("center-body").innerHTML = app.centerView === "board" ? boardHtml() : chatHtml();
+};
+
+// ---------- Overlays: A list menu, C switcher, E fold popover ----------
+const placeBelow = (popover, anchorId) => {
+  const anchor = document.getElementById(anchorId);
+  if (anchor === null) return;
+  const box = anchor.getBoundingClientRect();
+  popover.style.top = `${box.bottom + 6}px`;
+  popover.style.left = `${Math.max(8, box.right - popover.offsetWidth)}px`;
+};
+
+const switcherRows = () => {
+  const agents = MRU.map((id) => BY_ID[id]).filter((agent) => matchesQuery(agent, app.query));
+  app.rows = agents.map((agent) => agent.id);
+  if (agents.length === 0) return `<div class="empty">No agents match “${escapeHtml(app.query)}”</div>`;
+  return agents.map((agent, index) => `
+    <div class="srow${index === app.sel ? " sel" : ""}" data-agent="${agent.id}">
+      ${dot(agent.status)}<span class="s-name">${highlight(agent.name, app.query)}</span>
+      <span class="s-act">${escapeHtml(agent.activity)}</span>
+      ${agent.id === app.activeId ? '<span class="s-trail">Current</span>' : ""}
+    </div>`).join("");
+};
+
+const listHtml = () => (app.overlay === "switcher" ? switcherRows() : groupedRows(app.query));
+
+const renderOverlay = () => {
+  const root = document.getElementById("overlay-root");
+  if (app.overlay === "menu") {
+    root.innerHTML = `<div class="popover menu" id="popover">
+      <div class="menu-search">${icon("search", 14)}<input id="overlay-input" placeholder="Find an agent…" autocomplete="off" spellcheck="false"><kbd>⌘⇧A</kbd></div>
+      <div class="pop-divider"></div>
+      <div class="menu-list" id="overlay-list"></div>
+      <div class="menu-foot"><span><kbd>↑↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    </div>`;
+  } else if (app.overlay === "switcher") {
+    root.innerHTML = `<div class="scrim"></div><div class="popover switcher" id="popover">
+      <div class="pal-head">${icon("search", 16)}<input id="overlay-input" placeholder="Switch to agent…" autocomplete="off" spellcheck="false"></div>
+      <div class="pop-divider"></div>
+      <div class="grp-h">${app.query ? "Matching agents" : "Recently used"}</div>
+      <div class="list" id="overlay-list"></div>
+      <div class="switcher-foot"><span>Hold <kbd>⌃</kbd>, press <kbd>⇥</kbd> to move</span><span>Release <kbd>⌃</kbd> to switch</span><span class="spacer"></span><span>Type to filter</span></div>
+    </div>`;
+  } else if (app.overlay === "fold") {
+    const folded = AGENTS.filter(isFolded).sort((a, b) => a.mins - b.mins);
+    root.innerHTML = `<div class="popover fold" id="popover">
+      <div class="fold-h">Done and read · opening one gives it a tab again</div>
+      <div class="menu-list">${folded.map((agent) => agentRow(agent, { selected: false, query: "" })).join("")}</div>
+    </div>`;
+  } else {
+    root.innerHTML = "";
+    return;
+  }
+  const input = document.getElementById("overlay-input");
+  if (input !== null) {
+    input.value = app.query;
+    document.getElementById("overlay-list").innerHTML = listHtml();
+    input.focus();
+  }
+  const popover = document.getElementById("popover");
+  if (app.overlay === "menu") placeBelow(popover, "list-btn");
+  if (app.overlay === "fold") placeBelow(popover, "fold-chip");
+};
+
+// ---------- Interaction ----------
+const render = () => {
+  renderSidebar();
+  renderTopbar();
+  renderLeft();
+  renderCenterHeader();
+  renderCenterBody();
+  renderOverlay();
+  updateStripCues();
+};
+
+const activate = (id) => {
+  app.activeId = id;
+  app.centerView = "chat";
+  app.overlay = null;
+  app.query = "";
+  render();
+  revealTab(id, "smooth");
+};
+
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  const opener = target.closest("[data-open]");
+  if (opener) {
+    app.overlay = app.overlay === opener.dataset.open ? null : opener.dataset.open;
+    app.query = "";
+    app.sel = 0;
+    renderCenterHeader();
+    renderOverlay();
+    updateStripCues();
+    return;
+  }
+  if (target.closest("[data-board]")) {
+    app.centerView = "board";
+    render();
+    return;
+  }
+  const agentEl = target.closest("[data-agent]");
+  if (agentEl) {
+    activate(agentEl.dataset.agent);
+    return;
+  }
+  if (app.overlay !== null && !target.closest("#popover")) {
+    app.overlay = null;
+    renderCenterHeader();
+    renderOverlay();
+    updateStripCues();
+  }
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target.id !== "overlay-input") return;
+  app.query = event.target.value;
+  app.sel = 0;
+  document.getElementById("overlay-list").innerHTML = listHtml();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (app.overlay === null) return;
+  if (event.key === "Escape") {
+    app.overlay = null;
+    render();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Tab") {
+    event.preventDefault();
+    const step = event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey) ? -1 : 1;
+    app.sel = (app.sel + step + app.rows.length) % app.rows.length;
+    document.getElementById("overlay-list").innerHTML = listHtml();
+  } else if (event.key === "Enter" && app.rows[app.sel] !== undefined) {
+    activate(app.rows[app.sel]);
+  }
+});
+
+// The app turns a vertical wheel into a horizontal scroll of the tab strip (#558).
+document.addEventListener("wheel", (event) => {
+  const tabs = event.target.closest?.(".tabs");
+  if (!tabs || Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.ctrlKey) return;
+  if (tabs.scrollWidth <= tabs.clientWidth) return;
+  event.preventDefault();
+  tabs.scrollLeft += event.deltaY;
+}, { passive: false });
+document.addEventListener("scroll", updateStripCues, true);
+window.addEventListener("resize", () => { renderOverlay(); updateStripCues(); });
+
+// ---------- Mock chrome ----------
+const renderChrome = () => {
+  let lastGroup;
+  document.getElementById("nav").innerHTML = Object.entries(STATES).map(([name, state]) => {
+    const groupLabel = state.group !== undefined && state.group !== lastGroup ? `<span class="g">${state.group}</span>` : "";
+    lastGroup = state.group;
+    return `${groupLabel}<a href="?state=${name}"${name === stateName ? ' class="on"' : ""}>${state.nav}</a>`;
+  }).join("");
+  document.getElementById("caption").innerHTML = cfg.caption;
+};
+
+render();
+renderChrome();
+// Tab widths depend on the web font, so position the strip once it has loaded.
+document.fonts.ready.then(() => {
+  const tabs = document.getElementById("center-tabs");
+  if (cfg.scroll && tabs) {
+    tabs.scrollLeft = tabs.querySelector(`.tab[data-agent="${cfg.scroll.tab}"]`).offsetLeft - cfg.scroll.offset;
+  }
+  renderOverlay();
+  updateStripCues();
+});
+</script>
+</body>
+</html>
