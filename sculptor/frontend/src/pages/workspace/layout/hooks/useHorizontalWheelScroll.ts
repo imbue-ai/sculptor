@@ -13,8 +13,9 @@ export const useHorizontalWheelScroll = (scrollContainerRef: RefObject<HTMLEleme
 
     const handleWheel = (event: WheelEvent): void => {
       // A mostly sideways gesture (a trackpad swipe, or Shift+wheel on macOS) already
-      // scrolls the strip natively.
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
+      // scrolls the strip natively, and Ctrl+wheel (also how Chromium reports a trackpad
+      // pinch) zooms.
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.ctrlKey) {
         return;
       }
       event.preventDefault();

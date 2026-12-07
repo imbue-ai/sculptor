@@ -206,4 +206,15 @@ describe("SectionHeader wheel scrolling", () => {
     expect(tablist.scrollLeft).toBe(0);
     expect(event.defaultPrevented).toBe(false);
   });
+
+  it("leaves Ctrl+wheel, which is also how a trackpad pinch arrives, to zooming", () => {
+    renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+
+    const event = wheelOver(screen.getByTestId(`${ElementIds.PANEL_TAB}-changes`), { deltaY: 120, ctrlKey: true });
+
+    expect(tablist.scrollLeft).toBe(0);
+    expect(event.defaultPrevented).toBe(false);
+  });
 });
