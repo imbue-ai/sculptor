@@ -65,12 +65,33 @@
   transform: translateY(-50%);
   z-index: 2;
 
+  // A short fade on the chip's inner side, so the tab it covers trails off under it
+  // rather than being cut mid-word.
+  &::after {
+    bottom: calc(var(--space-2) * -1);
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    top: calc(var(--space-2) * -1);
+    width: var(--space-5);
+  }
+
   &[data-side="start"] {
     left: var(--space-1);
+
+    &::after {
+      background: linear-gradient(to right, var(--gray-2), transparent);
+      left: 100%;
+    }
   }
 
   &[data-side="end"] {
     right: var(--space-1);
+
+    &::after {
+      background: linear-gradient(to left, var(--gray-2), transparent);
+      right: 100%;
+    }
   }
 }
 
