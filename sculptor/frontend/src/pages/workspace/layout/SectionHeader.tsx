@@ -34,6 +34,7 @@ import {
   recentlyClosedPanelIdsAtom,
 } from "~/pages/workspace/layout/atoms/transient.ts";
 import { useHorizontalWheelScroll } from "~/pages/workspace/layout/hooks/useHorizontalWheelScroll.ts";
+import { useTabStripOverflow } from "~/pages/workspace/layout/hooks/useTabStripOverflow.ts";
 import type {
   PanelContextMenuAction,
   PanelContextMenuItem,
@@ -481,6 +482,7 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
   const isSidebarCollapsed = useAtomValue(sidebarCollapsedAtom);
   const tabsRef = useRef<HTMLDivElement>(null);
   useHorizontalWheelScroll(tabsRef);
+  const { clippedEdges } = useTabStripOverflow(tabsRef);
 
   const section = toSection(subSection);
   // Per-section slice: a maximize flip re-renders only the affected headers.
@@ -515,33 +517,36 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
       data-maximized={isMaximized ? "true" : undefined}
       data-testid={`${ElementIds.SECTION_HEADER}-${subSection}`}
     >
-      {/* The strip is a tablist for assistive tech; the drag ghost pill inside it is
-          aria-hidden, so tabs are its only exposed children. */}
-      <div
-        ref={tabsRef}
-        className={styles.tabs}
-        role="tablist"
-        aria-orientation="horizontal"
-        data-section-tabs={subSection}
-      >
-        {displayedPanelIds.map((panelId, index) => {
-          // A cross-section drag shows a non-draggable ghost here while the real
-          // draggable stays in the source section; a within-section reorder keeps the
-          // single instance fully draggable at its preview slot.
-          if (panelId === ghostPanelId && !isReorderWithin) {
-            return <TabPill key={panelId} panelId={panelId} variant="ghost" />;
-          }
-          return (
-            <PanelTab
-              key={panelId}
-              panelId={panelId}
-              subSection={subSection}
-              index={index}
-              isActive={panelId === activePanelId}
-              isGhost={panelId === ghostPanelId}
-            />
-          );
-        })}
+      <div className={styles.stripFrame}>
+        {/* The strip is a tablist for assistive tech; the drag ghost pill inside it is
+            aria-hidden, so tabs are its only exposed children. */}
+        <div
+          ref={tabsRef}
+          className={styles.tabs}
+          role="tablist"
+          aria-orientation="horizontal"
+          data-section-tabs={subSection}
+          data-overflow={clippedEdges}
+        >
+          {displayedPanelIds.map((panelId, index) => {
+            // A cross-section drag shows a non-draggable ghost here while the real
+            // draggable stays in the source section; a within-section reorder keeps the
+            // single instance fully draggable at its preview slot.
+            if (panelId === ghostPanelId && !isReorderWithin) {
+              return <TabPill key={panelId} panelId={panelId} variant="ghost" />;
+            }
+            return (
+              <PanelTab
+                key={panelId}
+                panelId={panelId}
+                subSection={subSection}
+                index={index}
+                isActive={panelId === activePanelId}
+                isGhost={panelId === ghostPanelId}
+              />
+            );
+          })}
+        </div>
       </div>
       {/* The add-panel "+" is left-aligned right after the tab strip; only the maximize
           toggle stays pinned to the far right of the header. Hover opens the menu; in the

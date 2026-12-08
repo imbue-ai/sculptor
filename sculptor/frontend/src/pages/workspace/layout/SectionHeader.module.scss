@@ -13,6 +13,45 @@
   overflow: hidden;
 }
 
+// Holds the scrolling strip and draws a fade over each edge that has tabs scrolled
+// past it. It takes the strip's place in the header, so the strip alone absorbs the
+// header's shrink and scrolls.
+.stripFrame {
+  display: flex;
+  min-width: 0;
+  position: relative;
+
+  &::before,
+  &::after {
+    bottom: 0;
+    content: "";
+    opacity: 0%;
+    pointer-events: none;
+    position: absolute;
+    top: 0;
+    transition: opacity var(--duration-fast);
+    width: var(--space-6);
+    z-index: var(--z-above);
+  }
+
+  &::before {
+    background: linear-gradient(to right, var(--gray-2), transparent);
+    left: 0;
+  }
+
+  &::after {
+    background: linear-gradient(to left, var(--gray-2), transparent);
+    right: 0;
+  }
+
+  &:has(> .tabs[data-overflow="start"])::before,
+  &:has(> .tabs[data-overflow="both"])::before,
+  &:has(> .tabs[data-overflow="end"])::after,
+  &:has(> .tabs[data-overflow="both"])::after {
+    opacity: 100%;
+  }
+}
+
 .tabs {
   align-items: center;
   display: flex;

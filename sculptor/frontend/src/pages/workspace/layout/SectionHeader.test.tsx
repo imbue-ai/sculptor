@@ -1,5 +1,5 @@
 import { DndContext } from "@dnd-kit/core";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { createStore } from "jotai";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -225,5 +225,30 @@ describe("SectionHeader wheel scrolling", () => {
     const event = wheelOver(screen.getByTestId(`${ElementIds.PANEL_TAB}-changes`), { deltaY: 120 });
 
     expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+const scrollStripTo = (strip: HTMLElement, scrollLeft: number): void => {
+  act(() => {
+    strip.scrollLeft = scrollLeft;
+    strip.dispatchEvent(new Event("scroll"));
+  });
+};
+
+describe("SectionHeader overflow cues", () => {
+  it("marks which edges of the tab strip have tabs scrolled out of view", () => {
+    renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+    expect(tablist).not.toHaveAttribute("data-overflow");
+
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+    scrollStripTo(tablist, 0);
+    expect(tablist).toHaveAttribute("data-overflow", "end");
+
+    scrollStripTo(tablist, 300);
+    expect(tablist).toHaveAttribute("data-overflow", "both");
+
+    scrollStripTo(tablist, 600);
+    expect(tablist).toHaveAttribute("data-overflow", "start");
   });
 });
