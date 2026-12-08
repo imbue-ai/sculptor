@@ -67,7 +67,7 @@ def _make_mini_repo(repo_root: Path, version: str) -> None:
     _write(
         repo_root,
         managed_pin._PI_USE_MANAGED_DEPENDENCY_TEST_FILE,
-        f'          version: "{version}",\n          version: "{version}",\n',
+        f'          version: "{version}",\n',
     )
     _write(
         repo_root,
@@ -114,7 +114,7 @@ def test_main_rewrites_every_pinned_copy(mini_repo: Path, monkeypatch: pytest.Mo
     agent_wrapper_test = _read(mini_repo, managed_pin._PI_AGENT_WRAPPER_TEST_FILE)
     assert agent_wrapper_test.count(f'"pi {_NEW_VERSION}\\n"') == 2
     assert f'pinned_version == "{_NEW_VERSION}"' in agent_wrapper_test
-    assert _read(mini_repo, managed_pin._PI_USE_MANAGED_DEPENDENCY_TEST_FILE).count(f'version: "{_NEW_VERSION}",') == 2
+    assert _read(mini_repo, managed_pin._PI_USE_MANAGED_DEPENDENCY_TEST_FILE).count(f'version: "{_NEW_VERSION}",') == 1
     assert _read(mini_repo, managed_pin._PI_DEPENDENCIES_STORY_FILE).count(f'"{_NEW_VERSION}"') == 3
     assert f"pins **{_NEW_VERSION}**" in _read(mini_repo, managed_pin._PI_REQUIREMENTS_FILE)
     assert _OLD_VERSION not in agent_wrapper_test
@@ -143,10 +143,14 @@ def test_main_rejects_an_unknown_tool(mini_repo: Path) -> None:
 
 def test_main_fails_loudly_when_a_pinned_literal_drifts(mini_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_network(monkeypatch, _NEW_SHAS)
-    _write(mini_repo, managed_pin._PI_USE_MANAGED_DEPENDENCY_TEST_FILE, f'          version: "{_OLD_VERSION}",\n')
+    _write(
+        mini_repo,
+        managed_pin._PI_USE_MANAGED_DEPENDENCY_TEST_FILE,
+        f'          version: "{_OLD_VERSION}",\n          version: "{_OLD_VERSION}",\n',
+    )
     before = _read(mini_repo, _PI.version_file)
 
-    with pytest.raises(managed_pin.PinError, match="expected 2"):
+    with pytest.raises(managed_pin.PinError, match="expected 1"):
         bump_pin.main(["pi", _NEW_VERSION, "--repo-root", str(mini_repo)])
     assert _read(mini_repo, _PI.version_file) == before
 
