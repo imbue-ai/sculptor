@@ -45,10 +45,8 @@
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  font: inherit;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
-  text-align: left;
   transition:
     background-color var(--duration-fast),
     border-color var(--duration-fast);

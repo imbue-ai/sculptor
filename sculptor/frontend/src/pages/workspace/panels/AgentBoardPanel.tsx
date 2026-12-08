@@ -4,7 +4,7 @@
 // the board and the tab strips always agree.
 
 import { useAtomValue, useSetAtom } from "jotai";
-import type { ReactElement } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
 
 import { activateAgentPanelAtom } from "~/common/state/agentPanelPlacement.ts";
 import { useAgent } from "~/common/state/hooks/useAgent.ts";
@@ -35,15 +35,30 @@ const AgentBoardCard = ({ panel, agentId }: { panel: PanelDefinition; agentId: s
   const activity = agent === null ? undefined : describeAgentActivity(agent);
   const prompt = agent?.initialPrompt.trim() ?? "";
 
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      activateAgentPanel(agentId);
+    }
+  };
+
+  // A multi-line card rather than a Radix Button, whose fixed height suits one-line
+  // labels; role="button" with Enter/Space keeps it a keyboard-operable button.
   return (
-    <button type="button" className={styles.card} onClick={() => activateAgentPanel(agentId)}>
+    <div
+      role="button"
+      tabIndex={0}
+      className={styles.card}
+      onClick={() => activateAgentPanel(agentId)}
+      onKeyDown={handleKeyDown}
+    >
       <span className={styles.cardTitle}>
         {panel.dotStatus !== undefined && <AgentStatusDot status={panel.dotStatus} />}
         <span className={styles.cardName}>{panel.displayName}</span>
       </span>
       {activity !== undefined && <span className={styles.cardActivity}>{activity}</span>}
       {prompt !== "" && <span className={styles.cardPrompt}>{prompt}</span>}
-    </button>
+    </div>
   );
 };
 

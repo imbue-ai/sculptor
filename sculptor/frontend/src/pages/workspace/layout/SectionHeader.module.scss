@@ -52,22 +52,14 @@
   }
 }
 
-// Over a clipped edge: counts the tabs past it whose agent needs the user. It paints
-// above the edge fade, which is the frame's last child.
+// Holds the chip over a clipped edge that counts the tabs past it whose agent needs
+// the user. It paints above the edge fade (the frame's last child) and backs the
+// translucent surface button with the header's own color.
 .attentionChip {
-  align-items: center;
-  background-color: var(--gray-3);
-  border: 1px solid var(--gray-a6);
+  background-color: var(--gray-2);
   border-radius: var(--radius-6);
   box-shadow: var(--shadow-md);
-  color: var(--gray-12);
-  cursor: pointer;
   display: flex;
-  font-size: var(--font-size-1);
-  gap: var(--space-1);
-  // stylelint-disable-next-line sculptor/no-hardcoded-values -- sized to sit inside a 26px tab pill
-  height: 20px;
-  padding: 0 var(--space-2);
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
@@ -79,10 +71,6 @@
 
   &[data-side="end"] {
     right: var(--space-1);
-  }
-
-  &:hover {
-    background-color: var(--gray-4);
   }
 }
 

@@ -11,7 +11,7 @@
 // tab whose definition actually changed, not the whole strip.
 
 import { useDraggable } from "@dnd-kit/core";
-import { ContextMenu, Flex, IconButton, Tooltip } from "@radix-ui/themes";
+import { Button, ContextMenu, Flex, IconButton, Tooltip } from "@radix-ui/themes";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import {
   ChevronLeft,
@@ -494,21 +494,26 @@ const HiddenAttentionChip = ({ side, tabs, onSelect }: HiddenAttentionChipProps)
 
   const label = tabs.length === 1 ? "1 more agent needs you" : `${tabs.length} more agents need you`;
   const dotStatus = tabs.some((tab) => tab.dotStatus === "error") ? "error" : "waiting";
+  // The holder positions the chip and gives it an opaque backing, since the surface
+  // button is translucent and would show the tabs behind it.
   return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        className={styles.attentionChip}
-        data-side={side}
-        aria-label={label}
-        onClick={() => onSelect(nearest.panelId)}
-      >
-        {side === "start" ? <ChevronLeft size={12} /> : null}
-        <AgentStatusDot status={dotStatus} size={8} />
-        {tabs.length}
-        {side === "end" ? <ChevronRight size={12} /> : null}
-      </button>
-    </Tooltip>
+    <div className={styles.attentionChip} data-side={side}>
+      <Tooltip content={label}>
+        <Button
+          size="1"
+          variant="surface"
+          color="gray"
+          radius="full"
+          aria-label={label}
+          onClick={() => onSelect(nearest.panelId)}
+        >
+          {side === "start" ? <ChevronLeft size={12} /> : null}
+          <AgentStatusDot status={dotStatus} size={8} />
+          {tabs.length}
+          {side === "end" ? <ChevronRight size={12} /> : null}
+        </Button>
+      </Tooltip>
+    </div>
   );
 };
 

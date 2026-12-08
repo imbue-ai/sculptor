@@ -99,6 +99,20 @@ describe("AgentBoardPanel", () => {
     expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
   });
 
+  it("opens an agent from its focused card with Enter or Space", () => {
+    const store = renderBoard([
+      { agentId: "a1", name: "Planner", dotStatus: "running" },
+      { agentId: "a2", name: "Reviewer", dotStatus: "waiting" },
+      { agentId: "a3", name: "Fixer", dotStatus: "error" },
+    ]);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Reviewer" }), { key: "Enter" });
+    expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Fixer" }), { key: " " });
+    expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a3");
+  });
+
   it("shows what each agent is asking or doing, and what it was asked to do", () => {
     renderBoard([
       {
