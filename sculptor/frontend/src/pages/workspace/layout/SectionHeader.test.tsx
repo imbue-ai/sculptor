@@ -372,4 +372,29 @@ describe("SectionHeader hidden-attention chips", () => {
 
     expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
   });
+
+  it("counts agents that need you before the strip's start and jumps to the nearest", () => {
+    const store = renderAgentStrip([
+      { panelId: "agent:a1", dotStatus: "error" },
+      { panelId: "agent:a2", dotStatus: "waiting" },
+      { panelId: "agent:a3", dotStatus: "running" },
+    ]);
+    const tablist = layOutStrip({ "agent:a1": -500, "agent:a2": -200, "agent:a3": 8 });
+    scrollStripTo(tablist, 500);
+
+    fireEvent.click(screen.getByRole("button", { name: "2 more agents need you" }));
+
+    expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
+  });
+
+  it("shows no chip while every agent that needs you is in view", () => {
+    renderAgentStrip([
+      { panelId: "agent:a1", dotStatus: "waiting" },
+      { panelId: "agent:a2", dotStatus: "running" },
+    ]);
+    const tablist = layOutStrip({ "agent:a1": 8, "agent:a2": 600 });
+    scrollStripTo(tablist, 0);
+
+    expect(screen.queryByRole("button", { name: /needs? you/ })).toBeNull();
+  });
 });
