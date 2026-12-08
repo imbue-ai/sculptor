@@ -1,11 +1,13 @@
 import { DndContext } from "@dnd-kit/core";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createStore } from "jotai";
+import { Bot } from "lucide-react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ElementIds } from "~/api";
 import { renderWithProviders } from "~/common/utils/renderWithProviders.tsx";
+import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import {
   activePanelIdInSubSectionAtom,
   activeWorkspaceIdAtom,
@@ -13,6 +15,9 @@ import {
 } from "~/pages/workspace/layout/atoms/section.ts";
 import { maximizedSectionAtom } from "~/pages/workspace/layout/atoms/transient.ts";
 import { EMPTY_WORKSPACE_LAYOUT } from "~/pages/workspace/layout/persistence/snapshot.ts";
+import type { PanelDefinition } from "~/pages/workspace/layout/registry/panelRegistry.ts";
+import { panelRegistryAtom } from "~/pages/workspace/layout/registry/panelRegistry.ts";
+import type { SubSectionId } from "~/pages/workspace/layout/types/section.ts";
 
 import { SectionHeader } from "./SectionHeader.tsx";
 
@@ -303,5 +308,68 @@ describe("SectionHeader overflow cues", () => {
     });
 
     await waitFor(() => expect(tablist).toHaveAttribute("data-overflow", "end"));
+  });
+});
+
+type AgentTab = { panelId: string; dotStatus: AgentDotStatus };
+
+// A center strip of agent tabs, the first one active. The registry holds only these
+// agents, each with the status its tab's dot shows.
+const renderAgentStrip = (agentTabs: ReadonlyArray<AgentTab>): ReturnType<typeof createStore> => {
+  const store = createStore();
+  store.set(activeWorkspaceIdAtom, "ws-test");
+  store.set(
+    panelRegistryAtom,
+    agentTabs.map(({ panelId, dotStatus }): PanelDefinition => ({
+      id: panelId,
+      displayName: `Agent ${panelId}`,
+      icon: Bot,
+      kind: "agent",
+      dotStatus,
+      component: () => null,
+    })),
+  );
+  const panelIds = agentTabs.map(({ panelId }) => panelId);
+  store.set(workspaceLayoutAtom, {
+    ...EMPTY_WORKSPACE_LAYOUT,
+    placement: Object.fromEntries(panelIds.map((panelId): [string, SubSectionId] => [panelId, "center"])),
+    order: { center: panelIds },
+    activePanel: { center: panelIds[0] },
+  });
+  renderWithProviders(
+    <DndContext>
+      <SectionHeader subSection="center" />
+    </DndContext>,
+    { store },
+  );
+  return store;
+};
+
+// Lays the strip out as a 400px-wide window at x 0, with each tab 100px wide at the
+// given left edge (negative or past 400 means scrolled out of view).
+const layOutStrip = (tabLefts: Readonly<Record<string, number>>): HTMLElement => {
+  const tablist = screen.getByRole("tablist");
+  giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+  vi.spyOn(tablist, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 34));
+  for (const [panelId, left] of Object.entries(tabLefts)) {
+    vi.spyOn(screen.getByTestId(`${ElementIds.PANEL_TAB}-${panelId}`), "getBoundingClientRect").mockReturnValue(
+      new DOMRect(left, 4, 100, 26),
+    );
+  }
+  return tablist;
+};
+
+describe("SectionHeader hidden-attention chips", () => {
+  it("points to an agent that needs you past the strip's end, and jumps to it", () => {
+    const store = renderAgentStrip([
+      { panelId: "agent:a1", dotStatus: "running" },
+      { panelId: "agent:a2", dotStatus: "waiting" },
+    ]);
+    const tablist = layOutStrip({ "agent:a1": 8, "agent:a2": 600 });
+    scrollStripTo(tablist, 0);
+
+    fireEvent.click(screen.getByRole("button", { name: "1 more agent needs you" }));
+
+    expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
   });
 });

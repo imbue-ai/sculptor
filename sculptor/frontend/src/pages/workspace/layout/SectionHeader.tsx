@@ -13,7 +13,17 @@
 import { useDraggable } from "@dnd-kit/core";
 import { ContextMenu, Flex, IconButton, Tooltip } from "@radix-ui/themes";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { Maximize2, Minimize2, PanelBottom, PanelRight, Pencil, Trash2, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  PanelBottom,
+  PanelRight,
+  Pencil,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { ReactElement } from "react";
 import { Fragment, memo, useEffect, useRef, useState } from "react";
 
@@ -34,6 +44,7 @@ import {
   recentlyClosedPanelIdsAtom,
 } from "~/pages/workspace/layout/atoms/transient.ts";
 import { useHorizontalWheelScroll } from "~/pages/workspace/layout/hooks/useHorizontalWheelScroll.ts";
+import type { HiddenAttentionTab } from "~/pages/workspace/layout/hooks/useTabStripOverflow.ts";
 import { useTabStripOverflow } from "~/pages/workspace/layout/hooks/useTabStripOverflow.ts";
 import type {
   PanelContextMenuAction,
@@ -467,6 +478,40 @@ const PanelTabComponent = ({ panelId, subSection, index, isActive, isGhost }: Pa
 
 const PanelTab = memo(PanelTabComponent);
 
+type HiddenAttentionChipProps = {
+  side: "start" | "end";
+  tabs: ReadonlyArray<HiddenAttentionTab>;
+  onSelect: (panelId: PanelId) => void;
+};
+
+// Sits over a clipped edge of the strip and counts the tabs past that edge whose agent
+// needs the user. Clicking it activates the nearest one, which scrolls it into view.
+const HiddenAttentionChip = ({ side, tabs, onSelect }: HiddenAttentionChipProps): ReactElement | null => {
+  const nearest = tabs[0];
+  if (nearest === undefined) {
+    return null;
+  }
+
+  const label = tabs.length === 1 ? "1 more agent needs you" : `${tabs.length} more agents need you`;
+  const dotStatus = tabs.some((tab) => tab.dotStatus === "error") ? "error" : "waiting";
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        className={styles.attentionChip}
+        data-side={side}
+        aria-label={label}
+        onClick={() => onSelect(nearest.panelId)}
+      >
+        {side === "start" ? <ChevronLeft size={12} /> : null}
+        <AgentStatusDot status={dotStatus} size={8} />
+        {tabs.length}
+        {side === "end" ? <ChevronRight size={12} /> : null}
+      </button>
+    </Tooltip>
+  );
+};
+
 type SectionHeaderProps = { subSection: SubSectionId };
 
 const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElement => {
@@ -482,7 +527,8 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
   const isSidebarCollapsed = useAtomValue(sidebarCollapsedAtom);
   const tabsRef = useRef<HTMLDivElement>(null);
   useHorizontalWheelScroll(tabsRef);
-  const { clippedEdges } = useTabStripOverflow(tabsRef);
+  const { clippedEdges, hiddenBefore, hiddenAfter } = useTabStripOverflow(tabsRef);
+  const setActivePanel = useSetAtom(setActivePanelAtom);
 
   const section = toSection(subSection);
   // Per-section slice: a maximize flip re-renders only the affected headers.
@@ -490,6 +536,10 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
 
   const handleToggleMaximize = (): void => {
     setMaximizedSection(isMaximized ? null : section);
+  };
+
+  const handleSelectHiddenTab = (panelId: PanelId): void => {
+    setActivePanel({ panelId, in: subSection });
   };
 
   // While maximized the workspace header is hidden, so this section header sits at the
@@ -547,6 +597,8 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
             );
           })}
         </div>
+        <HiddenAttentionChip side="start" tabs={hiddenBefore} onSelect={handleSelectHiddenTab} />
+        <HiddenAttentionChip side="end" tabs={hiddenAfter} onSelect={handleSelectHiddenTab} />
       </div>
       {/* The add-panel "+" is left-aligned right after the tab strip; only the maximize
           toggle stays pinned to the far right of the header. Hover opens the menu; in the
