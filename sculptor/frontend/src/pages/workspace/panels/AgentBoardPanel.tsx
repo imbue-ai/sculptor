@@ -7,6 +7,8 @@ import { useAtomValue, useSetAtom } from "jotai";
 import type { ReactElement } from "react";
 
 import { activateAgentPanelAtom } from "~/common/state/agentPanelPlacement.ts";
+import { useAgent } from "~/common/state/hooks/useAgent.ts";
+import { describeAgentActivity } from "~/common/utils/agentActivity.ts";
 import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import { AgentStatusDot } from "~/components/statusDot";
 import { agentIdFromPanelId } from "~/pages/workspace/layout/registry/dynamicPanels.tsx";
@@ -23,9 +25,15 @@ const COLUMNS: ReadonlyArray<BoardColumn> = [
   { title: "Finished", statuses: ["unread", "read"] },
 ];
 
-// Opens its agent wherever the agent's tab lives, without moving the tab.
+// Says what the agent is doing or asking and what it was asked to do, which tells
+// default-named agents ("Claude 3") apart. Each card subscribes to its own agent, so a
+// streaming agent re-renders only its card. Clicking opens the agent wherever its tab
+// lives, without moving the tab.
 const AgentBoardCard = ({ panel, agentId }: { panel: PanelDefinition; agentId: string }): ReactElement => {
+  const agent = useAgent(agentId);
   const activateAgentPanel = useSetAtom(activateAgentPanelAtom);
+  const activity = agent === null ? undefined : describeAgentActivity(agent);
+  const prompt = agent?.initialPrompt.trim() ?? "";
 
   return (
     <button type="button" className={styles.card} onClick={() => activateAgentPanel(agentId)}>
@@ -33,6 +41,8 @@ const AgentBoardCard = ({ panel, agentId }: { panel: PanelDefinition; agentId: s
         {panel.dotStatus !== undefined && <AgentStatusDot status={panel.dotStatus} />}
         <span className={styles.cardName}>{panel.displayName}</span>
       </span>
+      {activity !== undefined && <span className={styles.cardActivity}>{activity}</span>}
+      {prompt !== "" && <span className={styles.cardPrompt}>{prompt}</span>}
     </button>
   );
 };

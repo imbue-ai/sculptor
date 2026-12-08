@@ -4,6 +4,9 @@ import { createStore } from "jotai";
 import { Bot } from "lucide-react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { CodingAgentTaskView } from "~/api";
+import { WorkspacePeekAgentStatus } from "~/api";
+import { agentQueryKey } from "~/common/state/queryClient.ts";
 import { renderWithProviders } from "~/common/utils/renderWithProviders.tsx";
 import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import {
@@ -20,7 +23,13 @@ import { AgentBoardPanel } from "./AgentBoardPanel.tsx";
 
 afterEach(cleanup);
 
-type BoardAgent = { agentId: string; name: string; dotStatus: AgentDotStatus };
+type BoardAgent = {
+  agentId: string;
+  name: string;
+  dotStatus: AgentDotStatus;
+  // The agent's streamed state, when the test needs the card to show it.
+  view?: Partial<CodingAgentTaskView>;
+};
 
 // A workspace whose agents all have tabs in the center section, the first one active.
 const renderBoard = (agents: ReadonlyArray<BoardAgent>): ReturnType<typeof createStore> => {
@@ -44,8 +53,14 @@ const renderBoard = (agents: ReadonlyArray<BoardAgent>): ReturnType<typeof creat
     order: { center: panelIds },
     activePanel: { center: panelIds[0] },
   });
+  const queryClient = new QueryClient();
+  for (const { agentId, view } of agents) {
+    if (view !== undefined) {
+      queryClient.setQueryData(agentQueryKey(agentId), { id: agentId, ...view });
+    }
+  }
   renderWithProviders(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <AgentBoardPanel />
     </QueryClientProvider>,
     { store },
@@ -82,5 +97,37 @@ describe("AgentBoardPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reviewer" }));
 
     expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
+  });
+
+  it("shows what each agent is asking or doing, and what it was asked to do", () => {
+    renderBoard([
+      {
+        agentId: "a1",
+        name: "Claude 1",
+        dotStatus: "waiting",
+        view: {
+          workspacePeekStatus: WorkspacePeekAgentStatus.WAITING,
+          waitingDetail: "Push the 3 commits?",
+          initialPrompt: "Address the review comments",
+        },
+      },
+      {
+        agentId: "a2",
+        name: "Claude 2",
+        dotStatus: "running",
+        view: {
+          workspacePeekStatus: WorkspacePeekAgentStatus.WORKING,
+          currentActivity: "Editing journal.py",
+          initialPrompt: "Plan the storage layer",
+        },
+      },
+    ]);
+
+    const waitingCard = screen.getByRole("button", { name: /Claude 1/ });
+    expect(waitingCard).toHaveTextContent("Push the 3 commits?");
+    expect(waitingCard).toHaveTextContent("Address the review comments");
+    const runningCard = screen.getByRole("button", { name: /Claude 2/ });
+    expect(runningCard).toHaveTextContent("Editing journal.py");
+    expect(runningCard).toHaveTextContent("Plan the storage layer");
   });
 });

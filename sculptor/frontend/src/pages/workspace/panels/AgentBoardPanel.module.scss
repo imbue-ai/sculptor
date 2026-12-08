@@ -78,3 +78,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+// The activity line and the prompt each clamp to two lines so cards stay scannable.
+.cardActivity,
+.cardPrompt {
+  -webkit-box-orient: vertical;
+  display: -webkit-box;
+  font-size: var(--font-size-1);
+  -webkit-line-clamp: 2;
+  line-height: var(--line-height-1);
+  overflow: hidden;
+}
+
+.cardActivity {
+  color: var(--gray-11);
+}
+
+.cardPrompt {
+  color: var(--gray-9);
+}
