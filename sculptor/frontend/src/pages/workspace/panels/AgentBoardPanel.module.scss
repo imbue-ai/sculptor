@@ -1,18 +1,24 @@
 @use "scrollbar" as *;
 
-// Columns sit side by side when the section is wide and stack when it is narrow (the
-// min() keeps a column from overflowing a section narrower than it); the board scrolls
-// as a whole.
+// The search field sits above the columns; the board scrolls as a whole.
 .board {
-  align-content: start;
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   height: 100%;
   overflow-y: auto;
   padding: var(--space-3);
 
   @include thin-scrollbar;
+}
+
+// Columns sit side by side when the section is wide and stack when it is narrow (the
+// min() keeps a column from overflowing a section narrower than it).
+.columns {
+  align-content: start;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
 }
 
 .column {

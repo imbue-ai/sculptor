@@ -68,6 +68,10 @@ const renderBoard = (agents: ReadonlyArray<BoardAgent>): ReturnType<typeof creat
   return store;
 };
 
+// The count shown in a column's heading, after its title.
+const cardCountIn = (columnTitle: string): string | null =>
+  within(screen.getByRole("region", { name: columnTitle })).getByRole("heading").lastChild?.textContent ?? null;
+
 const cardNamesIn = (columnTitle: string): ReadonlyArray<string | null> =>
   within(screen.getByRole("region", { name: columnTitle }))
     .queryAllByRole("button")
@@ -143,5 +147,58 @@ describe("AgentBoardPanel", () => {
     const runningCard = screen.getByRole("button", { name: /Claude 2/ });
     expect(runningCard).toHaveTextContent("Editing journal.py");
     expect(runningCard).toHaveTextContent("Plan the storage layer");
+  });
+
+  it("narrows the board to agents whose name, activity, or prompt contains the search text", () => {
+    renderBoard([
+      {
+        agentId: "a1",
+        name: "Planner",
+        dotStatus: "running",
+        view: {
+          workspacePeekStatus: WorkspacePeekAgentStatus.WORKING,
+          currentActivity: "Editing journal.py",
+          initialPrompt: "Plan the storage layer",
+        },
+      },
+      {
+        agentId: "a2",
+        name: "Reviewer",
+        dotStatus: "waiting",
+        view: {
+          workspacePeekStatus: WorkspacePeekAgentStatus.WAITING,
+          waitingDetail: "Push the 3 commits?",
+          initialPrompt: "Address the PR comments",
+        },
+      },
+      {
+        agentId: "a3",
+        name: "Scout",
+        dotStatus: "read",
+        view: { workspacePeekStatus: WorkspacePeekAgentStatus.IDLE, initialPrompt: "Map the sync call sites" },
+      },
+    ]);
+    const search = screen.getByRole("searchbox", { name: "Search agents" });
+    const shownCards = (): ReadonlyArray<string> =>
+      ["Planner", "Reviewer", "Scout"].filter(
+        (name) => screen.queryByRole("button", { name: new RegExp(`^${name}`) }) !== null,
+      );
+
+    fireEvent.change(search, { target: { value: "reviewer" } });
+    expect(shownCards()).toEqual(["Reviewer"]);
+
+    fireEvent.change(search, { target: { value: "journal" } });
+    expect(shownCards()).toEqual(["Planner"]);
+
+    fireEvent.change(search, { target: { value: "PUSH" } });
+    expect(shownCards()).toEqual(["Reviewer"]);
+
+    fireEvent.change(search, { target: { value: "sync call" } });
+    expect(shownCards()).toEqual(["Scout"]);
+    expect(cardCountIn("Needs you")).toBe("0");
+    expect(cardCountIn("Finished")).toBe("1");
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(shownCards()).toEqual(["Planner", "Reviewer", "Scout"]);
   });
 });
