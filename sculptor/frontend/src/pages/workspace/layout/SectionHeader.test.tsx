@@ -236,6 +236,10 @@ const scrollStripTo = (strip: HTMLElement, scrollLeft: number): void => {
 };
 
 describe("SectionHeader overflow cues", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("marks which edges of the tab strip have tabs scrolled out of view", () => {
     renderTwoTabs();
     const tablist = screen.getByRole("tablist");
@@ -250,5 +254,34 @@ describe("SectionHeader overflow cues", () => {
 
     scrollStripTo(tablist, 600);
     expect(tablist).toHaveAttribute("data-overflow", "start");
+  });
+
+  it("re-checks the clipped edges when the strip is resized", () => {
+    const resizeObservers: Array<{ target: Element; callback: ResizeObserverCallback }> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+        }
+        observe(target: Element): void {
+          resizeObservers.push({ target, callback: this.callback });
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+    act(() => {
+      for (const { callback } of resizeObservers.filter((observer) => observer.target === tablist)) {
+        callback([], {} as ResizeObserver);
+      }
+    });
+
+    expect(tablist).toHaveAttribute("data-overflow", "end");
   });
 });

@@ -39,7 +39,12 @@ export const useTabStripOverflow = (stripRef: RefObject<HTMLElement | null>): Ta
     const measure = (): void => setClippedEdges(measureClippedEdges(strip));
     measure();
     strip.addEventListener("scroll", measure, { passive: true });
-    return (): void => strip.removeEventListener("scroll", measure);
+    const resizeObserver = new ResizeObserver(measure);
+    resizeObserver.observe(strip);
+    return (): void => {
+      strip.removeEventListener("scroll", measure);
+      resizeObserver.disconnect();
+    };
   }, [stripRef]);
 
   return { clippedEdges };
