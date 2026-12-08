@@ -397,4 +397,25 @@ describe("SectionHeader hidden-attention chips", () => {
 
     expect(screen.queryByRole("button", { name: /needs? you/ })).toBeNull();
   });
+
+  it("shows the chip once a hidden agent starts needing you", async () => {
+    const store = renderAgentStrip([
+      { panelId: "agent:a1", dotStatus: "running" },
+      { panelId: "agent:a2", dotStatus: "read" },
+    ]);
+    const tablist = layOutStrip({ "agent:a1": 8, "agent:a2": 600 });
+    scrollStripTo(tablist, 0);
+    expect(screen.queryByRole("button", { name: /needs? you/ })).toBeNull();
+
+    act(() => {
+      store.set(
+        panelRegistryAtom,
+        store
+          .get(panelRegistryAtom)
+          .map((definition) => (definition.id === "agent:a2" ? { ...definition, dotStatus: "waiting" } : definition)),
+      );
+    });
+
+    expect(await screen.findByRole("button", { name: "1 more agent needs you" })).toBeInTheDocument();
+  });
 });

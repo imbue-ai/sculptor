@@ -98,9 +98,15 @@ export const useTabStripOverflow = (stripRef: RefObject<HTMLElement | null>): Ta
     const resizeObserver = new ResizeObserver(measure);
     resizeObserver.observe(strip);
     // Tabs opening, closing, or being renamed change how wide the strip's content is
-    // without resizing the strip itself.
+    // without resizing the strip itself, and an agent's status can change while its tab
+    // is out of view.
     const mutationObserver = new MutationObserver(measure);
-    mutationObserver.observe(strip, { childList: true, subtree: true });
+    mutationObserver.observe(strip, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-dot-status"],
+    });
     return (): void => {
       strip.removeEventListener("scroll", measure);
       resizeObserver.disconnect();
