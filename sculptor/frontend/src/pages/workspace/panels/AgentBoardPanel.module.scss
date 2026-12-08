@@ -1,12 +1,13 @@
 @use "scrollbar" as *;
 
-// Columns sit side by side when the section is wide and stack when it is narrow; the
-// board scrolls as a whole.
+// Columns sit side by side when the section is wide and stack when it is narrow (the
+// min() keeps a column from overflowing a section narrower than it); the board scrolls
+// as a whole.
 .board {
   align-content: start;
   display: grid;
   gap: var(--space-4);
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   height: 100%;
   overflow-y: auto;
   padding: var(--space-3);
