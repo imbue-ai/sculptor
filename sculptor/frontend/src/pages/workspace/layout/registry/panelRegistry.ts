@@ -106,7 +106,7 @@ export const STATIC_PANEL_METADATA: ReadonlyArray<StaticPanelMeta> = [
   { id: "skills", displayName: "Skills", icon: Sparkles, defaultSection: "right" },
   { id: "browser", displayName: "Browser", icon: Globe },
   { id: "notes", displayName: "Notes", icon: NotebookPen, defaultSection: "right" },
-  { id: "agent-board", displayName: "All agents", icon: SquareKanban },
+  { id: "agent-board", displayName: "Agents in Workspace", icon: SquareKanban },
 ];
 
 // Component registration indirection: registerPanels supplies each static panel's

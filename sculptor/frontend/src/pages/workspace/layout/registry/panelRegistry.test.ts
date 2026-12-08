@@ -61,7 +61,7 @@ describe("static panel registry", () => {
     expect(byId["review-all"].defaultSection).toBeUndefined();
     expect(byId.browser.defaultSection).toBeUndefined();
     expect(byId["agent-board"].defaultSection).toBeUndefined();
-    expect(byId["agent-board"].displayName).toBe("All agents");
+    expect(byId["agent-board"].displayName).toBe("Agents in Workspace");
     expect(defs.every((d) => d.kind === "static")).toBe(true);
   });
 

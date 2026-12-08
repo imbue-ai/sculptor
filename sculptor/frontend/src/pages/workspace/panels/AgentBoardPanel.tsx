@@ -1,7 +1,7 @@
-// The "All agents" panel: every agent in the workspace as a card, in columns by what
-// it needs from the user, so one glance shows which agents are waiting on you, which
-// are working, and which have finished. Cards follow the agents' tab status dots, so
-// the board and the tab strips always agree.
+// The "Agents in Workspace" panel: every agent in the workspace as a card, in columns
+// by what it needs from the user, so one glance shows which agents are waiting on you,
+// which are working, and which have finished. Cards follow the agents' tab status dots,
+// so the board and the tab strips always agree.
 
 import { useAtomValue, useSetAtom } from "jotai";
 import type { KeyboardEvent, ReactElement } from "react";
