@@ -14,6 +14,7 @@ import {
 import { registerPanelComponent } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 
 import { ActionsPanelForShell } from "./ActionsPanel.tsx";
+import { AgentBoardPanel } from "./AgentBoardPanel.tsx";
 import { AgentPanel } from "./AgentPanel.tsx";
 import { BrowserPanelForShell } from "./BrowserPanel.tsx";
 import { ChangesPanel } from "./ChangesPanel.tsx";
@@ -32,6 +33,7 @@ registerPanelComponent("actions", ActionsPanelForShell);
 registerPanelComponent("skills", SkillsPanelForShell);
 registerPanelComponent("browser", BrowserPanelForShell);
 registerPanelComponent("notes", NotesPanelForShell);
+registerPanelComponent("agent-board", AgentBoardPanel);
 
 // Agent and terminal are multi-instance: their per-instance panel ids are derived in
 // dynamicPanels, so they register a base component rather than an id → component pair.
