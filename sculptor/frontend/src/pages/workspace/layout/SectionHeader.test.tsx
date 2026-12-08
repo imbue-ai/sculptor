@@ -1,5 +1,5 @@
 import { DndContext } from "@dnd-kit/core";
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createStore } from "jotai";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -283,5 +283,25 @@ describe("SectionHeader overflow cues", () => {
     });
 
     expect(tablist).toHaveAttribute("data-overflow", "end");
+  });
+
+  it("re-checks the clipped edges when a tab is added", async () => {
+    const store = renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+    giveScrollGeometry(tablist, { contentWidth: 300, viewportWidth: 400 });
+    scrollStripTo(tablist, 0);
+    expect(tablist).not.toHaveAttribute("data-overflow");
+
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+    act(() => {
+      store.set(workspaceLayoutAtom, {
+        ...EMPTY_WORKSPACE_LAYOUT,
+        placement: { files: "center", changes: "center", commits: "center" },
+        order: { center: ["files", "changes", "commits"] },
+        activePanel: { center: "files" },
+      });
+    });
+
+    await waitFor(() => expect(tablist).toHaveAttribute("data-overflow", "end"));
   });
 });
