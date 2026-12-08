@@ -3,11 +3,13 @@
 // are working, and which have finished. Cards follow the agents' tab status dots, so
 // the board and the tab strips always agree.
 
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import type { ReactElement } from "react";
 
+import { activateAgentPanelAtom } from "~/common/state/agentPanelPlacement.ts";
 import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import { AgentStatusDot } from "~/components/statusDot";
+import { agentIdFromPanelId } from "~/pages/workspace/layout/registry/dynamicPanels.tsx";
 import type { PanelDefinition } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 import { panelRegistryAtom } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 
@@ -21,14 +23,19 @@ const COLUMNS: ReadonlyArray<BoardColumn> = [
   { title: "Finished", statuses: ["unread", "read"] },
 ];
 
-const AgentBoardCard = ({ panel }: { panel: PanelDefinition }): ReactElement => (
-  <button type="button" className={styles.card}>
-    <span className={styles.cardTitle}>
-      {panel.dotStatus !== undefined && <AgentStatusDot status={panel.dotStatus} />}
-      <span className={styles.cardName}>{panel.displayName}</span>
-    </span>
-  </button>
-);
+// Opens its agent wherever the agent's tab lives, without moving the tab.
+const AgentBoardCard = ({ panel, agentId }: { panel: PanelDefinition; agentId: string }): ReactElement => {
+  const activateAgentPanel = useSetAtom(activateAgentPanelAtom);
+
+  return (
+    <button type="button" className={styles.card} onClick={() => activateAgentPanel(agentId)}>
+      <span className={styles.cardTitle}>
+        {panel.dotStatus !== undefined && <AgentStatusDot status={panel.dotStatus} />}
+        <span className={styles.cardName}>{panel.displayName}</span>
+      </span>
+    </button>
+  );
+};
 
 const AgentBoardColumn = ({
   title,
@@ -42,9 +49,10 @@ const AgentBoardColumn = ({
       {title}
       <span className={styles.columnCount}>{panels.length}</span>
     </h3>
-    {panels.map((panel) => (
-      <AgentBoardCard key={panel.id} panel={panel} />
-    ))}
+    {panels.map((panel) => {
+      const agentId = agentIdFromPanelId(panel.id);
+      return agentId === undefined ? null : <AgentBoardCard key={panel.id} panel={panel} agentId={agentId} />;
+    })}
   </section>
 );
 

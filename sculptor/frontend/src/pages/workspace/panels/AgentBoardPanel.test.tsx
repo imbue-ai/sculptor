@@ -1,12 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { createStore } from "jotai";
 import { Bot } from "lucide-react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { renderWithProviders } from "~/common/utils/renderWithProviders.tsx";
 import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
-import { activeWorkspaceIdAtom, workspaceLayoutAtom } from "~/pages/workspace/layout/atoms/section.ts";
+import {
+  activePanelIdInSubSectionAtom,
+  activeWorkspaceIdAtom,
+  workspaceLayoutAtom,
+} from "~/pages/workspace/layout/atoms/section.ts";
 import { EMPTY_WORKSPACE_LAYOUT } from "~/pages/workspace/layout/persistence/snapshot.ts";
 import type { PanelDefinition } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 import { panelRegistryAtom } from "~/pages/workspace/layout/registry/panelRegistry.ts";
@@ -67,5 +71,16 @@ describe("AgentBoardPanel", () => {
     expect(cardNamesIn("Needs you")).toEqual(["Reviewer", "Fixer"]);
     expect(cardNamesIn("Running")).toEqual(["Planner"]);
     expect(cardNamesIn("Finished")).toEqual(["Writer", "Scout"]);
+  });
+
+  it("opens an agent when its card is clicked", () => {
+    const store = renderBoard([
+      { agentId: "a1", name: "Planner", dotStatus: "running" },
+      { agentId: "a2", name: "Reviewer", dotStatus: "waiting" },
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reviewer" }));
+
+    expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
   });
 });

@@ -47,6 +47,11 @@ export const makeAgentPanelId = (agentId: string): PanelId => {
   return `${AGENT_PANEL_ID_PREFIX}${agentId}`;
 };
 
+// The agent id embedded in an agent panel id, or undefined for any other panel.
+export const agentIdFromPanelId = (panelId: PanelId): string | undefined => {
+  return panelId.startsWith(AGENT_PANEL_ID_PREFIX) ? panelId.slice(AGENT_PANEL_ID_PREFIX.length) : undefined;
+};
+
 export const makeTerminalPanelId = (workspaceId: string, index: number): PanelId => {
   return `${TERMINAL_PANEL_ID_PREFIX}${workspaceId}:${index}`;
 };
