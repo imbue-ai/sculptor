@@ -19,6 +19,7 @@ from sculptor.services.workspace_service.vcs.data_types import RefNameStatus
 from sculptor.services.workspace_service.vcs.errors import CheckoutFilesUnavailableError
 from sculptor.services.workspace_service.vcs.errors import InvalidCheckoutSpecError
 from sculptor.services.workspace_service.vcs.errors import InvalidRevisionError
+from sculptor.services.workspace_service.vcs.errors import JjUnsupportedRepositoryError
 from sculptor.services.workspace_service.vcs.errors import JjWorkingCopyStaleError
 from sculptor.services.workspace_service.vcs.errors import VcsCommandError
 from sculptor.services.workspace_service.vcs.git_cli import GitCli
@@ -34,6 +35,7 @@ from sculptor.testing.jj_repos import JJ_TEST_USER_NAME
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import colocate_with_jj
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_github_looking_origin
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
@@ -1090,6 +1092,15 @@ def test_discard_file_changes_reports_a_stale_workspace_as_a_failure(
 
     assert not result.success
     assert "stale" in (result.error_message or "")
+
+
+def test_discard_file_changes_raises_for_a_repository_a_newer_jj_changed(
+    jj_vcs: JjWorkspaceVcs, checkout: CheckoutLocation, jj_colocated_repo: JjColocatedRepo
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    with pytest.raises(JjUnsupportedRepositoryError):
+        jj_vcs.discard_file_changes(checkout, "README.md")
 
 
 def test_compute_change_fingerprint_changes_with_an_edit_and_is_stable_otherwise(

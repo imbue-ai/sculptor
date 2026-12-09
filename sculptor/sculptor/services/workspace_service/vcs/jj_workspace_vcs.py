@@ -669,7 +669,12 @@ class JjWorkspaceVcs(WorkspaceVcs):
         return FileAtRefResult(content=result.stdout, encoding="utf-8")
 
     def discard_file_changes(self, location: CheckoutLocation, file_path: str) -> GitOperationResult:
-        """`jj restore` the file from the working copy's parents, which deletes a file the working copy added."""
+        """`jj restore` the file from the working copy's parents, which deletes a file the working copy added.
+
+        A repository this jj cannot read raises `JjUnsupportedRepositoryError`
+        rather than returning a failed result, so the user sees the message that
+        names the fixes.
+        """
         checkout = location.checkout_path
         validation_error = validate_checkout_relative_path(file_path, checkout)
         if validation_error is not None:
@@ -678,6 +683,8 @@ class JjWorkspaceVcs(WorkspaceVcs):
             result = self._jj.run(
                 ["restore", root_file_fileset(file_path)], checkout, snapshot=JjSnapshotPolicy.SNAPSHOT
             )
+        except JjUnsupportedRepositoryError:
+            raise
         except VcsCommandError as e:
             return GitOperationResult(success=False, stdout=e.stdout, stderr=e.stderr, error_message=str(e))
         return GitOperationResult(success=True, stdout=result.stdout, stderr=result.stderr)
