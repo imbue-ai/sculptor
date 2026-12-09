@@ -1080,11 +1080,20 @@ class DefaultWorkspaceService(WorkspaceService):
         self,
         workspace_id: WorkspaceID,
     ) -> None:
-        """Regenerate workspace diff if needed. For now, always refreshes."""
+        """Regenerate workspace diff if needed. For now, always refreshes.
+
+        A version-control failure is logged, not raised: the refresh runs alongside
+        other work, such as an agent's turn, which it must not end, and the
+        workspace's banners tell the user when its repository cannot be read or
+        its working copy is stale.
+        """
         # Future: could check if files actually changed before regenerating
         # For now, always refresh.  Always include the target-branch diff so the
         # frontend "All changes" view stays up-to-date without extra requests.
-        self.refresh_workspace_diff(workspace_id, include_target_branch_diff=True)
+        try:
+            self.refresh_workspace_diff(workspace_id, include_target_branch_diff=True)
+        except VcsCommandError as e:
+            logger.warning("Cannot refresh the diff of workspace {}: {}", workspace_id, e)
 
     def mark_workspace_diff_stale(
         self,

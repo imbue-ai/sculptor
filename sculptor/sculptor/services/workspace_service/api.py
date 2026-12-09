@@ -359,6 +359,9 @@ class WorkspaceService(Service, ABC):
         Called by agents after file modifications. For now, always refreshes.
         In the future, may check if files actually changed before regenerating.
 
+        A version-control failure is logged, not raised, so that it does not end
+        the work the refresh runs alongside, such as an agent's turn.
+
         Args:
             workspace_id: The workspace to potentially refresh diff for.
 

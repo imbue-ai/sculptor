@@ -7,10 +7,13 @@ scans only when a test asks it to.
 """
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from queue import Queue
+from typing import Any
 
 import pytest
+from loguru import logger
 
 from sculptor.database.models import Workspace
 from sculptor.database.workspace_enums import WorkspaceInitializationStrategy
@@ -20,6 +23,7 @@ from sculptor.primitives.constants import ANONYMOUS_ORGANIZATION_REFERENCE
 from sculptor.primitives.ids import RequestID
 from sculptor.primitives.ids import WorkspaceID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.services.workspace_service.default_implementation import DefaultWorkspaceService
@@ -27,6 +31,7 @@ from sculptor.services.workspace_service.vcs.data_types import CheckoutSpec
 from sculptor.services.workspace_service.vcs.errors import JjWorkingCopyStaleError
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
 from sculptor.web.data_types import StreamingUpdateSourceTypes
@@ -144,6 +149,61 @@ def test_a_diff_refresh_that_finds_the_working_copy_stale_marks_it_and_a_later_r
 
     assert marked.is_working_copy_stale
     assert not cleared.is_working_copy_stale
+
+
+@contextmanager
+def _record_warnings() -> Iterator[list[str]]:
+    """The text of each warning logged, passing every log through unchanged.
+
+    Reads the message before any sink formats it, because the session's JSON log
+    sink blanks a record's message before sinks added later see it.
+    """
+    original_log_func = getattr(logger, "_log")
+    warnings: list[str] = []
+
+    def _record(level: str, flag: int, options: tuple[int, ...], message: str, args: tuple, kwargs: dict) -> Any:
+        if level == "WARNING":
+            warnings.append(message.format(*args, **kwargs))
+        return original_log_func(level, flag, options, message, args, kwargs)
+
+    setattr(logger, "_log", _record)
+    try:
+        yield warnings
+    finally:
+        setattr(logger, "_log", original_log_func)
+
+
+def test_a_diff_refresh_an_agent_asks_for_in_a_repository_a_newer_jj_changed_logs_sculptors_message_once(
+    unstarted_workspace_service: DefaultWorkspaceService,
+    test_service_collection: CompleteServiceCollection,
+    jj_workspace_row: Workspace,
+    jj_colocated_repo: JjColocatedRepo,
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    with _record_warnings() as warnings:
+        unstarted_workspace_service.maybe_refresh_workspace_diff(jj_workspace_row.object_id)
+
+    message = describe_unsupported_repository_from_status(test_service_collection.dependency_management_service)
+    assert len(warnings) == 1, warnings
+    assert message in warnings[0]
+
+
+def test_a_diff_refresh_an_agent_asks_for_in_a_stale_workspace_marks_it_stale_and_logs_once(
+    unstarted_workspace_service: DefaultWorkspaceService,
+    jj_workspace_row: Workspace,
+    jj_binary: JjBinary,
+    jj_colocated_repo: JjColocatedRepo,
+) -> None:
+    workspace_id = jj_workspace_row.object_id
+    make_workspace_stale(jj_binary, jj_colocated_repo.path, _checkout(jj_workspace_row))
+
+    with _record_warnings() as warnings:
+        unstarted_workspace_service.maybe_refresh_workspace_diff(workspace_id)
+
+    assert len(warnings) == 1, warnings
+    assert "is stale" in warnings[0]
+    assert _scan_for_state(unstarted_workspace_service, workspace_id).is_working_copy_stale
 
 
 def test_reading_the_revisions_of_a_stale_workspace_marks_it_stale_and_serves_them_as_last_recorded(
