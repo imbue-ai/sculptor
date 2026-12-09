@@ -122,7 +122,7 @@ export const AgentBoardPanel = (): ReactElement => {
   });
   const details = useAgentCardDetails(agentPanels.map(({ agentId }) => agentId));
   const cards = agentPanels
-    .map((agentPanel, index): AgentCard => ({ ...agentPanel, details: details[index] ?? NO_DETAILS }))
+    .map((agentPanel, index): AgentCard => ({ ...agentPanel, details: details[index] }))
     .filter((card) => matchesSearch(card, search));
 
   return (
