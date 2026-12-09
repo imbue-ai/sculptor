@@ -32,15 +32,20 @@ const COLUMNS: ReadonlyArray<BoardColumn> = [
 
 // What a card says besides the agent's name: what it is doing or asking, and what it
 // was asked to do, which tells default-named agents ("Claude 3") apart.
-type AgentCardDetails = { activity: string | undefined; prompt: string };
+type AgentCardDetails = { activity: string | undefined; prompt: string | undefined };
 
 // One agent on the board: its tab's definition (name and status dot) plus its details.
 type AgentCard = { panel: PanelDefinition; agentId: string; details: AgentCardDetails };
 
-const NO_DETAILS: AgentCardDetails = { activity: undefined, prompt: "" };
+const NO_DETAILS: AgentCardDetails = { activity: undefined, prompt: undefined };
 
-const toCardDetails = (agent: CodingAgentTaskView | null): AgentCardDetails =>
-  agent === null ? NO_DETAILS : { activity: describeAgentActivity(agent), prompt: agent.initialPrompt.trim() };
+const toCardDetails = (agent: CodingAgentTaskView | null): AgentCardDetails => {
+  if (agent === null) {
+    return NO_DETAILS;
+  }
+  const prompt = agent.initialPrompt.trim();
+  return { activity: describeAgentActivity(agent), prompt: prompt === "" ? undefined : prompt };
+};
 
 const combineCardDetails = (results: ReadonlyArray<{ data?: AgentCardDetails }>): ReadonlyArray<AgentCardDetails> =>
   results.map((result) => result.data ?? NO_DETAILS);
@@ -63,8 +68,8 @@ const matchesSearch = (card: AgentCard, search: string): boolean => {
   const needle = search.trim().toLowerCase();
   return (
     needle === "" ||
-    [card.panel.displayName, card.details.activity ?? "", card.details.prompt].some((text) =>
-      text.toLowerCase().includes(needle),
+    [card.panel.displayName, card.details.activity, card.details.prompt].some(
+      (text) => text !== undefined && text.toLowerCase().includes(needle),
     )
   );
 };
@@ -96,7 +101,7 @@ const AgentBoardCard = ({ card }: { card: AgentCard }): ReactElement => {
         <span className={styles.cardName}>{panel.displayName}</span>
       </span>
       {details.activity !== undefined && <span className={styles.cardActivity}>{details.activity}</span>}
-      {details.prompt !== "" && <span className={styles.cardPrompt}>{details.prompt}</span>}
+      {details.prompt !== undefined && <span className={styles.cardPrompt}>{details.prompt}</span>}
     </div>
   );
 };
