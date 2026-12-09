@@ -1080,13 +1080,7 @@ class DefaultWorkspaceService(WorkspaceService):
         self,
         workspace_id: WorkspaceID,
     ) -> None:
-        """Regenerate workspace diff if needed. For now, always refreshes.
-
-        A version-control failure is logged, not raised: the refresh runs alongside
-        other work, such as an agent's turn, which it must not end, and the
-        workspace's banners tell the user when its repository cannot be read or
-        its working copy is stale.
-        """
+        """Regenerate workspace diff if needed. For now, always refreshes."""
         # Future: could check if files actually changed before regenerating
         # For now, always refresh.  Always include the target-branch diff so the
         # frontend "All changes" view stays up-to-date without extra requests.

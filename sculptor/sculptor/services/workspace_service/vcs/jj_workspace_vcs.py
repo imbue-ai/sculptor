@@ -672,8 +672,8 @@ class JjWorkspaceVcs(WorkspaceVcs):
         """`jj restore` the file from the working copy's parents, which deletes a file the working copy added.
 
         A repository this jj cannot read raises `JjUnsupportedRepositoryError`
-        rather than returning a failed result, so the user sees the message that
-        names the fixes.
+        rather than returning a failed result, because the failure is the
+        repository's, not the file's.
         """
         checkout = location.checkout_path
         validation_error = validate_checkout_relative_path(file_path, checkout)
