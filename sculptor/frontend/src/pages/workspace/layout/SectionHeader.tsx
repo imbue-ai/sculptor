@@ -44,14 +44,15 @@ import {
   recentlyClosedPanelIdsAtom,
 } from "~/pages/workspace/layout/atoms/transient.ts";
 import { useHorizontalWheelScroll } from "~/pages/workspace/layout/hooks/useHorizontalWheelScroll.ts";
-import type { HiddenAttentionTab } from "~/pages/workspace/layout/hooks/useTabStripOverflow.ts";
 import { useTabStripOverflow } from "~/pages/workspace/layout/hooks/useTabStripOverflow.ts";
 import type {
+  AttentionPanel,
   PanelContextMenuAction,
   PanelContextMenuItem,
   PanelDefinition,
 } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 import {
+  attentionPanelsInSubSectionAtom,
   panelDefinitionByIdAtom,
   panelRegistryAtom,
   resolvedActivePanelIdInSubSectionAtom,
@@ -480,7 +481,7 @@ const PanelTab = memo(PanelTabComponent);
 
 type HiddenAttentionChipProps = {
   side: "start" | "end";
-  tabs: ReadonlyArray<HiddenAttentionTab>;
+  tabs: ReadonlyArray<AttentionPanel>;
   onSelect: (panelId: PanelId) => void;
 };
 
@@ -532,7 +533,8 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
   const isSidebarCollapsed = useAtomValue(sidebarCollapsedAtom);
   const tabsRef = useRef<HTMLDivElement>(null);
   useHorizontalWheelScroll(tabsRef);
-  const { isClippedAtStart, isClippedAtEnd, hiddenBefore, hiddenAfter } = useTabStripOverflow(tabsRef);
+  const attentionPanels = useAtomValue(attentionPanelsInSubSectionAtom(subSection));
+  const { isClippedAtStart, isClippedAtEnd, hiddenBefore, hiddenAfter } = useTabStripOverflow(tabsRef, attentionPanels);
   const setActivePanel = useSetAtom(setActivePanelAtom);
 
   const section = toSection(subSection);

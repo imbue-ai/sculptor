@@ -26,6 +26,7 @@ import { agentIdsAtom } from "~/common/state/atoms/agents.ts";
 import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import type { WorkspaceVcs } from "~/common/utils/workspaceVcs.ts";
 import { activePanelIdInSubSectionAtom, panelsInSubSectionAtom } from "~/pages/workspace/layout/atoms/section.ts";
+import { displayedPanelIdsAtom } from "~/pages/workspace/layout/atoms/transient.ts";
 import type { PanelId, SubSectionId } from "~/pages/workspace/layout/types/section.ts";
 
 export type PanelKind = "static" | "agent" | "terminal";
@@ -227,6 +228,29 @@ export const panelDefinitionByIdAtom = atomFamily((panelId: PanelId) =>
     panelRegistryAtom,
     (registry): PanelDefinition | undefined => registry.find((definition) => definition.id === panelId),
     panelDefinitionEqual,
+  ),
+);
+
+// A tab whose agent needs the user: its dot shows waiting (for an answer) or error.
+export type AttentionPanel = { panelId: PanelId; dotStatus: Extract<AgentDotStatus, "waiting" | "error"> };
+
+export const isSameAttentionPanels = (a: ReadonlyArray<AttentionPanel>, b: ReadonlyArray<AttentionPanel>): boolean =>
+  a.length === b.length &&
+  a.every((panel, index) => panel.panelId === b[index].panelId && panel.dotStatus === b[index].dotStatus);
+
+// The panels in a sub-section's tab strip whose agent needs the user, in strip order.
+// Deduplicated so a registry rebuild on an agent tick only re-renders the strip when
+// this list actually changes.
+export const attentionPanelsInSubSectionAtom = atomFamily((subSection: SubSectionId) =>
+  selectAtom(
+    atom((get): ReadonlyArray<AttentionPanel> =>
+      get(displayedPanelIdsAtom(subSection)).flatMap((panelId) => {
+        const dotStatus = get(panelDefinitionByIdAtom(panelId))?.dotStatus;
+        return dotStatus === "waiting" || dotStatus === "error" ? [{ panelId, dotStatus }] : [];
+      }),
+    ),
+    (panels) => panels,
+    isSameAttentionPanels,
   ),
 );
 
