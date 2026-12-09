@@ -17,7 +17,6 @@ import { describeAgentActivity } from "~/common/utils/agentActivity.ts";
 import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import { AgentStatusDot } from "~/components/statusDot";
 import { agentIdFromPanelId } from "~/pages/workspace/layout/registry/dynamicPanels.tsx";
-import type { PanelDefinition } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 import { panelRegistryAtom } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 
 import styles from "./AgentBoardPanel.module.scss";
@@ -34,8 +33,9 @@ const COLUMNS: ReadonlyArray<BoardColumn> = [
 // was asked to do, which tells default-named agents ("Claude 3") apart.
 type AgentCardDetails = { activity: string | undefined; prompt: string | undefined };
 
-// One agent on the board: its tab's definition (name and status dot) plus its details.
-type AgentCard = { panel: PanelDefinition; agentId: string; details: AgentCardDetails };
+// One agent on the board. Its name and status dot come from its tab's definition, so
+// the board and the tab strips always agree.
+type AgentCard = { agentId: string; name: string; dotStatus: AgentDotStatus; details: AgentCardDetails };
 
 const NO_DETAILS: AgentCardDetails = { activity: undefined, prompt: undefined };
 
@@ -68,7 +68,7 @@ const matchesSearch = (card: AgentCard, search: string): boolean => {
   const needle = search.trim().toLowerCase();
   return (
     needle === "" ||
-    [card.panel.displayName, card.details.activity, card.details.prompt].some(
+    [card.name, card.details.activity, card.details.prompt].some(
       (text) => text !== undefined && text.toLowerCase().includes(needle),
     )
   );
@@ -77,7 +77,7 @@ const matchesSearch = (card: AgentCard, search: string): boolean => {
 // Opens its agent wherever the agent's tab lives, without moving the tab.
 const AgentBoardCard = ({ card }: { card: AgentCard }): ReactElement => {
   const activateAgentPanel = useSetAtom(activateAgentPanelAtom);
-  const { panel, agentId, details } = card;
+  const { agentId, name, dotStatus, details } = card;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === "Enter" || event.key === " ") {
@@ -97,8 +97,8 @@ const AgentBoardCard = ({ card }: { card: AgentCard }): ReactElement => {
       onKeyDown={handleKeyDown}
     >
       <span className={styles.cardTitle}>
-        {panel.dotStatus !== undefined && <AgentStatusDot status={panel.dotStatus} />}
-        <span className={styles.cardName}>{panel.displayName}</span>
+        <AgentStatusDot status={dotStatus} />
+        <span className={styles.cardName}>{name}</span>
       </span>
       {details.activity !== undefined && <span className={styles.cardActivity}>{details.activity}</span>}
       {details.prompt !== undefined && <span className={styles.cardPrompt}>{details.prompt}</span>}
@@ -113,7 +113,7 @@ const AgentBoardColumn = ({ title, cards }: { title: string; cards: ReadonlyArra
       <span className={styles.columnCount}>{cards.length}</span>
     </h3>
     {cards.map((card) => (
-      <AgentBoardCard key={card.panel.id} card={card} />
+      <AgentBoardCard key={card.agentId} card={card} />
     ))}
   </section>
 );
@@ -121,13 +121,15 @@ const AgentBoardColumn = ({ title, cards }: { title: string; cards: ReadonlyArra
 export const AgentBoardPanel = (): ReactElement => {
   const registry = useAtomValue(panelRegistryAtom);
   const [search, setSearch] = useState<string>("");
-  const agentPanels = registry.flatMap((panel) => {
-    const agentId = panel.kind === "agent" ? agentIdFromPanelId(panel.id) : undefined;
-    return agentId === undefined ? [] : [{ panel, agentId }];
+  const agents = registry.flatMap((panel) => {
+    const agentId = agentIdFromPanelId(panel.id);
+    return agentId === undefined || panel.dotStatus === undefined
+      ? []
+      : [{ agentId, name: panel.displayName, dotStatus: panel.dotStatus }];
   });
-  const details = useAgentCardDetails(agentPanels.map(({ agentId }) => agentId));
-  const cards = agentPanels
-    .map((agentPanel, index): AgentCard => ({ ...agentPanel, details: details[index] }))
+  const details = useAgentCardDetails(agents.map(({ agentId }) => agentId));
+  const cards = agents
+    .map((agent, index): AgentCard => ({ ...agent, details: details[index] }))
     .filter((card) => matchesSearch(card, search));
 
   return (
@@ -148,9 +150,7 @@ export const AgentBoardPanel = (): ReactElement => {
           <AgentBoardColumn
             key={column.title}
             title={column.title}
-            cards={cards.filter(
-              (card) => card.panel.dotStatus !== undefined && column.statuses.includes(card.panel.dotStatus),
-            )}
+            cards={cards.filter((card) => column.statuses.includes(card.dotStatus))}
           />
         ))}
       </div>
