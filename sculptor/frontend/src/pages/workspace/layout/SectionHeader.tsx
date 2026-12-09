@@ -495,8 +495,6 @@ const HiddenAttentionChip = ({ side, tabs, onSelect }: HiddenAttentionChipProps)
 
   const label = tabs.length === 1 ? "1 more agent needs you" : `${tabs.length} more agents need you`;
   const dotStatus = tabs.some((tab) => tab.dotStatus === "error") ? "error" : "waiting";
-  // The holder positions the chip and gives it an opaque backing, since the surface
-  // button is translucent and would show the tabs behind it.
   return (
     <div className={styles.attentionChip} data-side={side}>
       <Tooltip content={label}>

@@ -1,7 +1,5 @@
 // The "Agents in Workspace" panel: every agent in the workspace as a card, in columns
-// by what it needs from the user, so one glance shows which agents are waiting on you,
-// which are working, and which have finished. Cards follow the agents' tab status dots,
-// so the board and the tab strips always agree.
+// by what it needs from the user.
 
 import { TextField } from "@radix-ui/themes";
 import { skipToken, useQueries } from "@tanstack/react-query";
@@ -62,8 +60,7 @@ const useAgentCardDetails = (agentIds: ReadonlyArray<string>): ReadonlyArray<Age
     combine: combineCardDetails,
   });
 
-// A card matches when the search text appears, case-insensitively, in anything the card
-// shows: the agent's name, its activity, or its prompt.
+// A card matches when the search text appears, ignoring case, in anything it shows.
 const matchesSearch = (card: AgentCard, search: string): boolean => {
   const needle = search.trim().toLowerCase();
   return (

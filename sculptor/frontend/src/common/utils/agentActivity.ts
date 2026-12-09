@@ -12,8 +12,8 @@ export type AgentActivityFields = Pick<
   | "taskTotal"
 >;
 
-// One line on what an agent is doing, asking, or last did, for surfaces that list
-// agents. Undefined for an idle agent with no recorded activity.
+// One line on what an agent is doing, asking, or last did. Undefined for an idle agent
+// with no recorded activity.
 export const describeAgentActivity = (agent: AgentActivityFields): string | undefined => {
   switch (agent.workspacePeekStatus) {
     case WorkspacePeekAgentStatus.WAITING:

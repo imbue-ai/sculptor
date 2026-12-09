@@ -50,9 +50,8 @@
   }
 }
 
-// Holds the chip over a clipped edge that counts the tabs past it whose agent needs
-// the user. It paints above the edge fade (the frame's last child) and backs the
-// translucent surface button with the header's own color.
+// Positions the chip over its clipped edge, above the edge fade, and backs the
+// translucent surface button with the header's color so tabs don't show through.
 .attentionChip {
   background-color: var(--gray-2);
   border-radius: var(--radius-6);

@@ -137,7 +137,6 @@ const AgentRow = ({
 }): ReactElement => {
   const status = agent.workspacePeekStatus;
   const activity = describeAgentActivity(agent);
-  // An idle agent's line also says how long ago it went quiet.
   const description =
     status === WorkspacePeekAgentStatus.IDLE
       ? [activity, formatTimeAgo(agent.updatedAt)].filter(Boolean).join(" · ")

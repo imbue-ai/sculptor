@@ -1,6 +1,6 @@
 @use "scrollbar" as *;
 
-// The search field sits above the columns; the board scrolls as a whole.
+// The board scrolls as a whole, search field included.
 .board {
   display: flex;
   flex-direction: column;

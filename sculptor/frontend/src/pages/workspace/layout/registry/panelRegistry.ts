@@ -231,16 +231,15 @@ export const panelDefinitionByIdAtom = atomFamily((panelId: PanelId) =>
   ),
 );
 
-// A tab whose agent needs the user: its dot shows waiting (for an answer) or error.
+// A tab whose agent needs the user.
 export type AttentionPanel = { panelId: PanelId; dotStatus: Extract<AgentDotStatus, "waiting" | "error"> };
 
 export const isSameAttentionPanels = (a: ReadonlyArray<AttentionPanel>, b: ReadonlyArray<AttentionPanel>): boolean =>
   a.length === b.length &&
   a.every((panel, index) => panel.panelId === b[index].panelId && panel.dotStatus === b[index].dotStatus);
 
-// The panels in a sub-section's tab strip whose agent needs the user, in strip order.
-// Deduplicated so a registry rebuild on an agent tick only re-renders the strip when
-// this list actually changes.
+// Deduplicated so a registry rebuild on an agent tick re-renders the strip only when
+// this list changes.
 export const attentionPanelsInSubSectionAtom = atomFamily((subSection: SubSectionId) =>
   selectAtom(
     atom((get): ReadonlyArray<AttentionPanel> =>

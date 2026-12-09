@@ -5,7 +5,6 @@ import type { AttentionPanel } from "~/pages/workspace/layout/registry/panelRegi
 import { isSameAttentionPanels } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 
 type TabStripOverflow = {
-  // Whether tabs are scrolled out of view past each end of the strip.
   isClippedAtStart: boolean;
   isClippedAtEnd: boolean;
   // Panels needing the user whose tab is not fully in view, nearest to the view first.
@@ -24,8 +23,7 @@ const NO_OVERFLOW: TabStripOverflow = {
 // scrollWidth is rounded, so nothing counts as clipped within a pixel of an edge.
 const CLIP_TOLERANCE_PX = 1;
 
-// Real tabs carry data-section-tab and data-panel-id (the drag ghost has neither), the
-// same markers the drop-index math reads.
+// Real tabs carry data-section-tab and data-panel-id; the drag ghost has neither.
 const measureHiddenAttentionTabs = (
   strip: HTMLElement,
   attentionPanels: ReadonlyArray<AttentionPanel>,
@@ -65,7 +63,7 @@ const isSameOverflow = (a: TabStripOverflow, b: TabStripOverflow): boolean =>
 
 // Tracks which ends of a tab strip hide tabs, and which of the given attention panels
 // have their tab scrolled out of view, so the strip can point at what lies past its
-// edges. A change to the attention panels re-measures at once.
+// edges.
 export const useTabStripOverflow = (
   stripRef: RefObject<HTMLElement | null>,
   attentionPanels: ReadonlyArray<AttentionPanel>,

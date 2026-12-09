@@ -233,7 +233,6 @@ describe("SectionHeader wheel scrolling", () => {
   });
 });
 
-// The ends of the strip it marks as having tabs scrolled out of view.
 const clippedEdgesOf = (strip: HTMLElement): ReadonlyArray<string> =>
   (["start", "end"] as const).filter((edge) => strip.hasAttribute(`data-clipped-${edge}`));
 
