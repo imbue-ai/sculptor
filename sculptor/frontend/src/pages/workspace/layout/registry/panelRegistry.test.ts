@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 describe("static panel registry", () => {
-  it("contains the eight static panels with correct default sections", () => {
+  it("contains the nine static panels with correct default sections", () => {
     const defs = buildStaticPanelDefinitions("git");
     expect(defs.map((d) => d.id)).toEqual([
       "files",
@@ -49,6 +49,7 @@ describe("static panel registry", () => {
       "skills",
       "browser",
       "notes",
+      "agent-board",
     ]);
     const byId = Object.fromEntries(defs.map((d) => [d.id, d]));
     expect(byId.files.defaultSection).toBe("left");
@@ -59,6 +60,8 @@ describe("static panel registry", () => {
     expect(byId.notes.defaultSection).toBe("right");
     expect(byId["review-all"].defaultSection).toBeUndefined();
     expect(byId.browser.defaultSection).toBeUndefined();
+    expect(byId["agent-board"].defaultSection).toBeUndefined();
+    expect(byId["agent-board"].displayName).toBe("Agents in Workspace");
     expect(defs.every((d) => d.kind === "static")).toBe(true);
   });
 

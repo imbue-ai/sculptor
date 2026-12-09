@@ -11,9 +11,19 @@
 // tab whose definition actually changed, not the whole strip.
 
 import { useDraggable } from "@dnd-kit/core";
-import { ContextMenu, Flex, IconButton, Tooltip } from "@radix-ui/themes";
+import { Button, ContextMenu, Flex, IconButton, Tooltip } from "@radix-ui/themes";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { Maximize2, Minimize2, PanelBottom, PanelRight, Pencil, Trash2, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  PanelBottom,
+  PanelRight,
+  Pencil,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { ReactElement } from "react";
 import { Fragment, memo, useEffect, useRef, useState } from "react";
 
@@ -34,12 +44,15 @@ import {
   recentlyClosedPanelIdsAtom,
 } from "~/pages/workspace/layout/atoms/transient.ts";
 import { useHorizontalWheelScroll } from "~/pages/workspace/layout/hooks/useHorizontalWheelScroll.ts";
+import { useTabStripOverflow } from "~/pages/workspace/layout/hooks/useTabStripOverflow.ts";
 import type {
+  AttentionPanel,
   PanelContextMenuAction,
   PanelContextMenuItem,
   PanelDefinition,
 } from "~/pages/workspace/layout/registry/panelRegistry.ts";
 import {
+  attentionPanelsInSubSectionAtom,
   panelDefinitionByIdAtom,
   panelRegistryAtom,
   resolvedActivePanelIdInSubSectionAtom,
@@ -466,6 +479,43 @@ const PanelTabComponent = ({ panelId, subSection, index, isActive, isGhost }: Pa
 
 const PanelTab = memo(PanelTabComponent);
 
+type HiddenAttentionChipProps = {
+  side: "start" | "end";
+  tabs: ReadonlyArray<AttentionPanel>;
+  onSelect: (panelId: PanelId) => void;
+};
+
+// Sits over a clipped edge of the strip and counts the tabs past that edge whose agent
+// needs the user. Clicking it activates the nearest one, which scrolls it into view.
+const HiddenAttentionChip = ({ side, tabs, onSelect }: HiddenAttentionChipProps): ReactElement | null => {
+  const nearest = tabs[0];
+  if (nearest === undefined) {
+    return null;
+  }
+
+  const label = tabs.length === 1 ? "1 more agent needs you" : `${tabs.length} more agents need you`;
+  const dotStatus = tabs.some((tab) => tab.dotStatus === "error") ? "error" : "waiting";
+  return (
+    <div className={styles.attentionChip} data-side={side}>
+      <Tooltip content={label}>
+        <Button
+          size="1"
+          variant="surface"
+          color="gray"
+          radius="full"
+          aria-label={label}
+          onClick={() => onSelect(nearest.panelId)}
+        >
+          {side === "start" ? <ChevronLeft size={12} /> : null}
+          <AgentStatusDot status={dotStatus} size={8} />
+          {tabs.length}
+          {side === "end" ? <ChevronRight size={12} /> : null}
+        </Button>
+      </Tooltip>
+    </div>
+  );
+};
+
 type SectionHeaderProps = { subSection: SubSectionId };
 
 const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElement => {
@@ -481,6 +531,9 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
   const isSidebarCollapsed = useAtomValue(sidebarCollapsedAtom);
   const tabsRef = useRef<HTMLDivElement>(null);
   useHorizontalWheelScroll(tabsRef);
+  const attentionPanels = useAtomValue(attentionPanelsInSubSectionAtom(subSection));
+  const { isClippedAtStart, isClippedAtEnd, hiddenBefore, hiddenAfter } = useTabStripOverflow(tabsRef, attentionPanels);
+  const setActivePanel = useSetAtom(setActivePanelAtom);
 
   const section = toSection(subSection);
   // Per-section slice: a maximize flip re-renders only the affected headers.
@@ -488,6 +541,10 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
 
   const handleToggleMaximize = (): void => {
     setMaximizedSection(isMaximized ? null : section);
+  };
+
+  const handleSelectHiddenTab = (panelId: PanelId): void => {
+    setActivePanel({ panelId, in: subSection });
   };
 
   // While maximized the workspace header is hidden, so this section header sits at the
@@ -515,33 +572,39 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
       data-maximized={isMaximized ? "true" : undefined}
       data-testid={`${ElementIds.SECTION_HEADER}-${subSection}`}
     >
-      {/* The strip is a tablist for assistive tech; the drag ghost pill inside it is
-          aria-hidden, so tabs are its only exposed children. */}
-      <div
-        ref={tabsRef}
-        className={styles.tabs}
-        role="tablist"
-        aria-orientation="horizontal"
-        data-section-tabs={subSection}
-      >
-        {displayedPanelIds.map((panelId, index) => {
-          // A cross-section drag shows a non-draggable ghost here while the real
-          // draggable stays in the source section; a within-section reorder keeps the
-          // single instance fully draggable at its preview slot.
-          if (panelId === ghostPanelId && !isReorderWithin) {
-            return <TabPill key={panelId} panelId={panelId} variant="ghost" />;
-          }
-          return (
-            <PanelTab
-              key={panelId}
-              panelId={panelId}
-              subSection={subSection}
-              index={index}
-              isActive={panelId === activePanelId}
-              isGhost={panelId === ghostPanelId}
-            />
-          );
-        })}
+      <div className={styles.stripFrame}>
+        {/* The strip is a tablist for assistive tech; the drag ghost pill inside it is
+            aria-hidden, so tabs are its only exposed children. */}
+        <div
+          ref={tabsRef}
+          className={styles.tabs}
+          role="tablist"
+          aria-orientation="horizontal"
+          data-section-tabs={subSection}
+          data-clipped-start={isClippedAtStart ? "true" : undefined}
+          data-clipped-end={isClippedAtEnd ? "true" : undefined}
+        >
+          {displayedPanelIds.map((panelId, index) => {
+            // A cross-section drag shows a non-draggable ghost here while the real
+            // draggable stays in the source section; a within-section reorder keeps the
+            // single instance fully draggable at its preview slot.
+            if (panelId === ghostPanelId && !isReorderWithin) {
+              return <TabPill key={panelId} panelId={panelId} variant="ghost" />;
+            }
+            return (
+              <PanelTab
+                key={panelId}
+                panelId={panelId}
+                subSection={subSection}
+                index={index}
+                isActive={panelId === activePanelId}
+                isGhost={panelId === ghostPanelId}
+              />
+            );
+          })}
+        </div>
+        <HiddenAttentionChip side="start" tabs={hiddenBefore} onSelect={handleSelectHiddenTab} />
+        <HiddenAttentionChip side="end" tabs={hiddenAfter} onSelect={handleSelectHiddenTab} />
       </div>
       {/* The add-panel "+" is left-aligned right after the tab strip; only the maximize
           toggle stays pinned to the far right of the header. Hover opens the menu; in the

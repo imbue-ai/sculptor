@@ -1,0 +1,104 @@
+@use "scrollbar" as *;
+
+// The board scrolls as a whole, search field included.
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-3);
+
+  @include thin-scrollbar;
+}
+
+// Columns sit side by side when the section is wide and stack when it is narrow (the
+// min() keeps a column from overflowing a section narrower than it).
+.columns {
+  align-content: start;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.columnHeader {
+  align-items: center;
+  color: var(--gray-11);
+  display: flex;
+  font-size: var(--font-size-1);
+  font-weight: var(--font-weight-medium);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 var(--space-1);
+}
+
+.columnCount {
+  color: var(--gray-9);
+  font-weight: var(--font-weight-regular);
+}
+
+.card {
+  background-color: var(--gray-a2);
+  border: 1px solid var(--gray-a4);
+  border-radius: var(--radius-3);
+  color: var(--gray-12);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  transition:
+    background-color var(--duration-fast),
+    border-color var(--duration-fast);
+
+  &:hover {
+    background-color: var(--gray-a3);
+    border-color: var(--gray-a6);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-9);
+    outline-offset: -2px;
+  }
+}
+
+.cardTitle {
+  align-items: center;
+  display: flex;
+  font-size: var(--font-size-2);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.cardName {
+  font-weight: var(--font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// The activity line and the prompt each clamp to two lines so cards stay scannable.
+.cardActivity,
+.cardPrompt {
+  -webkit-box-orient: vertical;
+  display: -webkit-box;
+  font-size: var(--font-size-1);
+  -webkit-line-clamp: 2;
+  line-height: var(--line-height-1);
+  overflow: hidden;
+}
+
+.cardActivity {
+  color: var(--gray-11);
+}
+
+.cardPrompt {
+  color: var(--gray-9);
+}

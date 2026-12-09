@@ -14,6 +14,7 @@ import { useWorkspace } from "~/common/state/hooks/useWorkspace";
 import { useWorkspaceDiff } from "~/common/state/hooks/useWorkspaceDiff";
 import type { WorkspaceIdentityLabel } from "~/common/state/hooks/useWorkspaceIdentity.ts";
 import { useWorkspaceIdentityLabel } from "~/common/state/hooks/useWorkspaceIdentity.ts";
+import { describeAgentActivity } from "~/common/utils/agentActivity.ts";
 import { useTimedLatch } from "~/pages/workspace/hooks/useTimedLatch.ts";
 import { revealPanelInWorkspaceAtom } from "~/pages/workspace/layout/atoms/sectionActions.ts";
 
@@ -135,31 +136,11 @@ const AgentRow = ({
   attentionStatus: WorkspacePeekAgentStatus | null;
 }): ReactElement => {
   const status = agent.workspacePeekStatus;
-  let description: string;
-
-  switch (status) {
-    case WorkspacePeekAgentStatus.WAITING:
-      description = agent.waitingDetail ?? "Waiting for input";
-      break;
-    case WorkspacePeekAgentStatus.ERROR:
-      description = agent.errorDetail ?? "Error encountered";
-      break;
-    case WorkspacePeekAgentStatus.COMPLETED:
-      description = agent.taskTotal > 0 ? `${agent.taskCompleted}/${agent.taskTotal} done` : "Done";
-      break;
-    case WorkspacePeekAgentStatus.WORKING:
-      description = agent.currentActivity ?? "Working...";
-      break;
-    case WorkspacePeekAgentStatus.IDLE: {
-      if (agent.taskTotal > 0) {
-        description = `Completed ${agent.taskCompleted} of ${agent.taskTotal} tasks · ${formatTimeAgo(agent.updatedAt)}`;
-      } else {
-        const activity = agent.lastActivity ?? agent.currentActivity;
-        description = activity ? `${activity} · ${formatTimeAgo(agent.updatedAt)}` : formatTimeAgo(agent.updatedAt);
-      }
-      break;
-    }
-  }
+  const activity = describeAgentActivity(agent);
+  const description =
+    status === WorkspacePeekAgentStatus.IDLE
+      ? [activity, formatTimeAgo(agent.updatedAt)].filter(Boolean).join(" · ")
+      : activity;
 
   const hasTaskLink =
     status !== WorkspacePeekAgentStatus.WAITING &&

@@ -1,11 +1,13 @@
 import { DndContext } from "@dnd-kit/core";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createStore } from "jotai";
+import { Bot } from "lucide-react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ElementIds } from "~/api";
 import { renderWithProviders } from "~/common/utils/renderWithProviders.tsx";
+import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import {
   activePanelIdInSubSectionAtom,
   activeWorkspaceIdAtom,
@@ -13,6 +15,9 @@ import {
 } from "~/pages/workspace/layout/atoms/section.ts";
 import { maximizedSectionAtom } from "~/pages/workspace/layout/atoms/transient.ts";
 import { EMPTY_WORKSPACE_LAYOUT } from "~/pages/workspace/layout/persistence/snapshot.ts";
+import type { PanelDefinition } from "~/pages/workspace/layout/registry/panelRegistry.ts";
+import { panelRegistryAtom } from "~/pages/workspace/layout/registry/panelRegistry.ts";
+import type { SubSectionId } from "~/pages/workspace/layout/types/section.ts";
 
 import { SectionHeader } from "./SectionHeader.tsx";
 
@@ -225,5 +230,195 @@ describe("SectionHeader wheel scrolling", () => {
     const event = wheelOver(screen.getByTestId(`${ElementIds.PANEL_TAB}-changes`), { deltaY: 120 });
 
     expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+const clippedEdgesOf = (strip: HTMLElement): ReadonlyArray<string> =>
+  (["start", "end"] as const).filter((edge) => strip.hasAttribute(`data-clipped-${edge}`));
+
+const scrollStripTo = (strip: HTMLElement, scrollLeft: number): void => {
+  act(() => {
+    strip.scrollLeft = scrollLeft;
+    strip.dispatchEvent(new Event("scroll"));
+  });
+};
+
+describe("SectionHeader overflow cues", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("marks which edges of the tab strip have tabs scrolled out of view", () => {
+    renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+    expect(clippedEdgesOf(tablist)).toEqual([]);
+
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+    scrollStripTo(tablist, 0);
+    expect(clippedEdgesOf(tablist)).toEqual(["end"]);
+
+    scrollStripTo(tablist, 300);
+    expect(clippedEdgesOf(tablist)).toEqual(["start", "end"]);
+
+    scrollStripTo(tablist, 600);
+    expect(clippedEdgesOf(tablist)).toEqual(["start"]);
+  });
+
+  it("re-checks the clipped edges when the strip is resized", () => {
+    const resizeObservers: Array<{ target: Element; callback: ResizeObserverCallback }> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+        }
+        observe(target: Element): void {
+          resizeObservers.push({ target, callback: this.callback });
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+    act(() => {
+      for (const { callback } of resizeObservers.filter((observer) => observer.target === tablist)) {
+        callback([], {} as ResizeObserver);
+      }
+    });
+
+    expect(clippedEdgesOf(tablist)).toEqual(["end"]);
+  });
+
+  it("re-checks the clipped edges when a tab is added", async () => {
+    const store = renderTwoTabs();
+    const tablist = screen.getByRole("tablist");
+    giveScrollGeometry(tablist, { contentWidth: 300, viewportWidth: 400 });
+    scrollStripTo(tablist, 0);
+    expect(clippedEdgesOf(tablist)).toEqual([]);
+
+    giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+    act(() => {
+      store.set(workspaceLayoutAtom, {
+        ...EMPTY_WORKSPACE_LAYOUT,
+        placement: { files: "center", changes: "center", commits: "center" },
+        order: { center: ["files", "changes", "commits"] },
+        activePanel: { center: "files" },
+      });
+    });
+
+    await waitFor(() => expect(clippedEdgesOf(tablist)).toEqual(["end"]));
+  });
+});
+
+type AgentTab = { panelId: string; dotStatus: AgentDotStatus };
+
+// A center strip of agent tabs, the first one active. The registry holds only these
+// agents, each with the status its tab's dot shows.
+const renderAgentStrip = (agentTabs: ReadonlyArray<AgentTab>): ReturnType<typeof createStore> => {
+  const store = createStore();
+  store.set(activeWorkspaceIdAtom, "ws-test");
+  store.set(
+    panelRegistryAtom,
+    agentTabs.map(({ panelId, dotStatus }): PanelDefinition => ({
+      id: panelId,
+      displayName: `Agent ${panelId}`,
+      icon: Bot,
+      kind: "agent",
+      dotStatus,
+      component: () => null,
+    })),
+  );
+  const panelIds = agentTabs.map(({ panelId }) => panelId);
+  store.set(workspaceLayoutAtom, {
+    ...EMPTY_WORKSPACE_LAYOUT,
+    placement: Object.fromEntries(panelIds.map((panelId): [string, SubSectionId] => [panelId, "center"])),
+    order: { center: panelIds },
+    activePanel: { center: panelIds[0] },
+  });
+  renderWithProviders(
+    <DndContext>
+      <SectionHeader subSection="center" />
+    </DndContext>,
+    { store },
+  );
+  return store;
+};
+
+// Lays the strip out as a 400px-wide window at x 0, with each tab 100px wide at the
+// given left edge (negative or past 400 means scrolled out of view).
+const layOutStrip = (tabLefts: Readonly<Record<string, number>>): HTMLElement => {
+  const tablist = screen.getByRole("tablist");
+  giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
+  vi.spyOn(tablist, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 34));
+  for (const [panelId, left] of Object.entries(tabLefts)) {
+    vi.spyOn(screen.getByTestId(`${ElementIds.PANEL_TAB}-${panelId}`), "getBoundingClientRect").mockReturnValue(
+      new DOMRect(left, 4, 100, 26),
+    );
+  }
+  return tablist;
+};
+
+describe("SectionHeader hidden-attention chips", () => {
+  it("points to an agent that needs you past the strip's end, and jumps to it", () => {
+    const store = renderAgentStrip([
+      { panelId: "agent:a1", dotStatus: "running" },
+      { panelId: "agent:a2", dotStatus: "waiting" },
+    ]);
+    const tablist = layOutStrip({ "agent:a1": 8, "agent:a2": 600 });
+    scrollStripTo(tablist, 0);
+
+    fireEvent.click(screen.getByRole("button", { name: "1 more agent needs you" }));
+
+    expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
+  });
+
+  it("counts agents that need you before the strip's start and jumps to the nearest", () => {
+    const store = renderAgentStrip([
+      { panelId: "agent:a1", dotStatus: "error" },
+      { panelId: "agent:a2", dotStatus: "waiting" },
+      { panelId: "agent:a3", dotStatus: "running" },
+    ]);
+    const tablist = layOutStrip({ "agent:a1": -500, "agent:a2": -200, "agent:a3": 8 });
+    scrollStripTo(tablist, 500);
+
+    fireEvent.click(screen.getByRole("button", { name: "2 more agents need you" }));
+
+    expect(store.get(activePanelIdInSubSectionAtom("center"))).toBe("agent:a2");
+  });
+
+  it("shows no chip while every agent that needs you is in view", () => {
+    renderAgentStrip([
+      { panelId: "agent:a1", dotStatus: "waiting" },
+      { panelId: "agent:a2", dotStatus: "running" },
+    ]);
+    const tablist = layOutStrip({ "agent:a1": 8, "agent:a2": 600 });
+    scrollStripTo(tablist, 0);
+
+    expect(screen.queryByRole("button", { name: /needs? you/ })).toBeNull();
+  });
+
+  it("shows the chip once a hidden agent starts needing you", async () => {
+    const store = renderAgentStrip([
+      { panelId: "agent:a1", dotStatus: "running" },
+      { panelId: "agent:a2", dotStatus: "read" },
+    ]);
+    const tablist = layOutStrip({ "agent:a1": 8, "agent:a2": 600 });
+    scrollStripTo(tablist, 0);
+    expect(screen.queryByRole("button", { name: /needs? you/ })).toBeNull();
+
+    act(() => {
+      store.set(
+        panelRegistryAtom,
+        store
+          .get(panelRegistryAtom)
+          .map((definition) => (definition.id === "agent:a2" ? { ...definition, dotStatus: "waiting" } : definition)),
+      );
+    });
+
+    expect(await screen.findByRole("button", { name: "1 more agent needs you" })).toBeInTheDocument();
   });
 });

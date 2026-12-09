@@ -9,13 +9,24 @@
 import { atom } from "jotai";
 import { atomFamily, selectAtom } from "jotai/utils";
 import type { LucideIcon } from "lucide-react";
-import { FileText, GitBranch, GitCommitVertical, Globe, ListChecks, NotebookPen, Sparkles, Zap } from "lucide-react";
+import {
+  FileText,
+  GitBranch,
+  GitCommitVertical,
+  Globe,
+  ListChecks,
+  NotebookPen,
+  Sparkles,
+  SquareKanban,
+  Zap,
+} from "lucide-react";
 import type { ComponentType } from "react";
 
 import { agentIdsAtom } from "~/common/state/atoms/agents.ts";
 import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import type { WorkspaceVcs } from "~/common/utils/workspaceVcs.ts";
 import { activePanelIdInSubSectionAtom, panelsInSubSectionAtom } from "~/pages/workspace/layout/atoms/section.ts";
+import { displayedPanelIdsAtom } from "~/pages/workspace/layout/atoms/transient.ts";
 import type { PanelId, SubSectionId } from "~/pages/workspace/layout/types/section.ts";
 
 export type PanelKind = "static" | "agent" | "terminal";
@@ -96,6 +107,7 @@ export const STATIC_PANEL_METADATA: ReadonlyArray<StaticPanelMeta> = [
   { id: "skills", displayName: "Skills", icon: Sparkles, defaultSection: "right" },
   { id: "browser", displayName: "Browser", icon: Globe },
   { id: "notes", displayName: "Notes", icon: NotebookPen, defaultSection: "right" },
+  { id: "agent-board", displayName: "Agents in Workspace", icon: SquareKanban },
 ];
 
 // Component registration indirection: registerPanels supplies each static panel's
@@ -216,6 +228,28 @@ export const panelDefinitionByIdAtom = atomFamily((panelId: PanelId) =>
     panelRegistryAtom,
     (registry): PanelDefinition | undefined => registry.find((definition) => definition.id === panelId),
     panelDefinitionEqual,
+  ),
+);
+
+// A tab whose agent needs the user.
+export type AttentionPanel = { panelId: PanelId; dotStatus: Extract<AgentDotStatus, "waiting" | "error"> };
+
+export const isSameAttentionPanels = (a: ReadonlyArray<AttentionPanel>, b: ReadonlyArray<AttentionPanel>): boolean =>
+  a.length === b.length &&
+  a.every((panel, index) => panel.panelId === b[index].panelId && panel.dotStatus === b[index].dotStatus);
+
+// Deduplicated so a registry rebuild on an agent tick re-renders the strip only when
+// this list changes.
+export const attentionPanelsInSubSectionAtom = atomFamily((subSection: SubSectionId) =>
+  selectAtom(
+    atom((get): ReadonlyArray<AttentionPanel> =>
+      get(displayedPanelIdsAtom(subSection)).flatMap((panelId) => {
+        const dotStatus = get(panelDefinitionByIdAtom(panelId))?.dotStatus;
+        return dotStatus === "waiting" || dotStatus === "error" ? [{ panelId, dotStatus }] : [];
+      }),
+    ),
+    (panels) => panels,
+    isSameAttentionPanels,
   ),
 );
 
