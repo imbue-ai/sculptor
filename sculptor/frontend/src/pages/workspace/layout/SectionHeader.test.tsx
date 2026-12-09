@@ -233,6 +233,10 @@ describe("SectionHeader wheel scrolling", () => {
   });
 });
 
+// The ends of the strip it marks as having tabs scrolled out of view.
+const clippedEdgesOf = (strip: HTMLElement): ReadonlyArray<string> =>
+  (["start", "end"] as const).filter((edge) => strip.hasAttribute(`data-clipped-${edge}`));
+
 const scrollStripTo = (strip: HTMLElement, scrollLeft: number): void => {
   act(() => {
     strip.scrollLeft = scrollLeft;
@@ -248,17 +252,17 @@ describe("SectionHeader overflow cues", () => {
   it("marks which edges of the tab strip have tabs scrolled out of view", () => {
     renderTwoTabs();
     const tablist = screen.getByRole("tablist");
-    expect(tablist).not.toHaveAttribute("data-overflow");
+    expect(clippedEdgesOf(tablist)).toEqual([]);
 
     giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
     scrollStripTo(tablist, 0);
-    expect(tablist).toHaveAttribute("data-overflow", "end");
+    expect(clippedEdgesOf(tablist)).toEqual(["end"]);
 
     scrollStripTo(tablist, 300);
-    expect(tablist).toHaveAttribute("data-overflow", "both");
+    expect(clippedEdgesOf(tablist)).toEqual(["start", "end"]);
 
     scrollStripTo(tablist, 600);
-    expect(tablist).toHaveAttribute("data-overflow", "start");
+    expect(clippedEdgesOf(tablist)).toEqual(["start"]);
   });
 
   it("re-checks the clipped edges when the strip is resized", () => {
@@ -287,7 +291,7 @@ describe("SectionHeader overflow cues", () => {
       }
     });
 
-    expect(tablist).toHaveAttribute("data-overflow", "end");
+    expect(clippedEdgesOf(tablist)).toEqual(["end"]);
   });
 
   it("re-checks the clipped edges when a tab is added", async () => {
@@ -295,7 +299,7 @@ describe("SectionHeader overflow cues", () => {
     const tablist = screen.getByRole("tablist");
     giveScrollGeometry(tablist, { contentWidth: 300, viewportWidth: 400 });
     scrollStripTo(tablist, 0);
-    expect(tablist).not.toHaveAttribute("data-overflow");
+    expect(clippedEdgesOf(tablist)).toEqual([]);
 
     giveScrollGeometry(tablist, { contentWidth: 1000, viewportWidth: 400 });
     act(() => {
@@ -307,7 +311,7 @@ describe("SectionHeader overflow cues", () => {
       });
     });
 
-    await waitFor(() => expect(tablist).toHaveAttribute("data-overflow", "end"));
+    await waitFor(() => expect(clippedEdgesOf(tablist)).toEqual(["end"]));
   });
 });
 

@@ -532,7 +532,7 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
   const isSidebarCollapsed = useAtomValue(sidebarCollapsedAtom);
   const tabsRef = useRef<HTMLDivElement>(null);
   useHorizontalWheelScroll(tabsRef);
-  const { clippedEdges, hiddenBefore, hiddenAfter } = useTabStripOverflow(tabsRef);
+  const { isClippedAtStart, isClippedAtEnd, hiddenBefore, hiddenAfter } = useTabStripOverflow(tabsRef);
   const setActivePanel = useSetAtom(setActivePanelAtom);
 
   const section = toSection(subSection);
@@ -581,7 +581,8 @@ const SectionHeaderComponent = ({ subSection }: SectionHeaderProps): ReactElemen
           role="tablist"
           aria-orientation="horizontal"
           data-section-tabs={subSection}
-          data-overflow={clippedEdges}
+          data-clipped-start={isClippedAtStart ? "true" : undefined}
+          data-clipped-end={isClippedAtEnd ? "true" : undefined}
         >
           {displayedPanelIds.map((panelId, index) => {
             // A cross-section drag shows a non-draggable ghost here while the real

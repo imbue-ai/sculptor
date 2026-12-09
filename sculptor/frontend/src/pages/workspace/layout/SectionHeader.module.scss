@@ -44,10 +44,8 @@
     right: 0;
   }
 
-  &:has(> .tabs[data-overflow="start"])::before,
-  &:has(> .tabs[data-overflow="both"])::before,
-  &:has(> .tabs[data-overflow="end"])::after,
-  &:has(> .tabs[data-overflow="both"])::after {
+  &:has(> .tabs[data-clipped-start])::before,
+  &:has(> .tabs[data-clipped-end])::after {
     opacity: 100%;
   }
 }

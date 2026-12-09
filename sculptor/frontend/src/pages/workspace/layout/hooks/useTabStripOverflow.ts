@@ -4,46 +4,37 @@ import { useEffect, useState } from "react";
 import type { AgentDotStatus } from "~/common/utils/statusDot.ts";
 import type { PanelId } from "~/pages/workspace/layout/types/section.ts";
 
-// The ends of a horizontally scrolling strip that have content scrolled out of view.
-export type ClippedEdges = "start" | "end" | "both";
-
 // The tab dot statuses that mean an agent is waiting on the user.
 type AttentionDotStatus = Extract<AgentDotStatus, "waiting" | "error">;
 
 export type HiddenAttentionTab = { panelId: PanelId; dotStatus: AttentionDotStatus };
 
 type TabStripOverflow = {
-  clippedEdges: ClippedEdges | undefined;
+  // Whether tabs are scrolled out of view past each end of the strip.
+  isClippedAtStart: boolean;
+  isClippedAtEnd: boolean;
   // Tabs not fully in view whose agent needs the user, nearest to the view first.
   hiddenBefore: ReadonlyArray<HiddenAttentionTab>;
   hiddenAfter: ReadonlyArray<HiddenAttentionTab>;
 };
 
-const NO_OVERFLOW: TabStripOverflow = { clippedEdges: undefined, hiddenBefore: [], hiddenAfter: [] };
+const NO_OVERFLOW: TabStripOverflow = {
+  isClippedAtStart: false,
+  isClippedAtEnd: false,
+  hiddenBefore: [],
+  hiddenAfter: [],
+};
 
 // Scroll offsets and layout boxes can be fractional on high-density displays while
 // scrollWidth is rounded, so nothing counts as clipped within a pixel of an edge.
 const CLIP_TOLERANCE_PX = 1;
-
-const measureClippedEdges = (strip: HTMLElement): ClippedEdges | undefined => {
-  const isClippedAtStart = strip.scrollLeft >= CLIP_TOLERANCE_PX;
-  const isClippedAtEnd = strip.scrollLeft + strip.clientWidth <= strip.scrollWidth - CLIP_TOLERANCE_PX;
-  if (isClippedAtStart && isClippedAtEnd) {
-    return "both";
-  }
-
-  if (isClippedAtStart) {
-    return "start";
-  }
-  return isClippedAtEnd ? "end" : undefined;
-};
 
 const isAttentionDotStatus = (value: string | undefined): value is AttentionDotStatus =>
   value === "waiting" || value === "error";
 
 // Real tabs carry data-section-tab (the drag ghost does not) and expose the status
 // their dot shows as data-dot-status.
-const measureHiddenAttentionTabs = (strip: HTMLElement): Omit<TabStripOverflow, "clippedEdges"> => {
+const measureHiddenAttentionTabs = (strip: HTMLElement): Pick<TabStripOverflow, "hiddenBefore" | "hiddenAfter"> => {
   const view = strip.getBoundingClientRect();
   const hiddenBefore: Array<HiddenAttentionTab> = [];
   const hiddenAfter: Array<HiddenAttentionTab> = [];
@@ -64,17 +55,19 @@ const measureHiddenAttentionTabs = (strip: HTMLElement): Omit<TabStripOverflow, 
   return { hiddenBefore: hiddenBefore.reverse(), hiddenAfter };
 };
 
-const measureOverflow = (strip: HTMLElement): TabStripOverflow => {
-  const clippedEdges = measureClippedEdges(strip);
-  return clippedEdges === undefined ? NO_OVERFLOW : { clippedEdges, ...measureHiddenAttentionTabs(strip) };
-};
+const measureOverflow = (strip: HTMLElement): TabStripOverflow => ({
+  isClippedAtStart: strip.scrollLeft >= CLIP_TOLERANCE_PX,
+  isClippedAtEnd: strip.scrollLeft + strip.clientWidth <= strip.scrollWidth - CLIP_TOLERANCE_PX,
+  ...measureHiddenAttentionTabs(strip),
+});
 
 const isSameTabs = (a: ReadonlyArray<HiddenAttentionTab>, b: ReadonlyArray<HiddenAttentionTab>): boolean =>
   a.length === b.length &&
   a.every((tab, index) => tab.panelId === b[index].panelId && tab.dotStatus === b[index].dotStatus);
 
 const isSameOverflow = (a: TabStripOverflow, b: TabStripOverflow): boolean =>
-  a.clippedEdges === b.clippedEdges &&
+  a.isClippedAtStart === b.isClippedAtStart &&
+  a.isClippedAtEnd === b.isClippedAtEnd &&
   isSameTabs(a.hiddenBefore, b.hiddenBefore) &&
   isSameTabs(a.hiddenAfter, b.hiddenAfter);
 
