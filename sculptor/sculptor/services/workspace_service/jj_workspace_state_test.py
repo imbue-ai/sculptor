@@ -152,23 +152,23 @@ def test_a_diff_refresh_that_finds_the_working_copy_stale_marks_it_and_a_later_r
 
 
 @contextmanager
-def _record_warnings() -> Iterator[list[str]]:
-    """The text of each warning logged, passing every log through unchanged.
+def _record_info_logs() -> Iterator[list[str]]:
+    """The text of each info log, passing every log through unchanged.
 
     Reads the message before any sink formats it, because the session's JSON log
     sink blanks a record's message before sinks added later see it.
     """
     original_log_func = getattr(logger, "_log")
-    warnings: list[str] = []
+    info_logs: list[str] = []
 
     def _record(level: str, flag: int, options: tuple[int, ...], message: str, args: tuple, kwargs: dict) -> Any:
-        if level == "WARNING":
-            warnings.append(message.format(*args, **kwargs))
+        if level == "INFO":
+            info_logs.append(message.format(*args, **kwargs))
         return original_log_func(level, flag, options, message, args, kwargs)
 
     setattr(logger, "_log", _record)
     try:
-        yield warnings
+        yield info_logs
     finally:
         setattr(logger, "_log", original_log_func)
 
@@ -181,12 +181,12 @@ def test_a_diff_refresh_an_agent_asks_for_in_a_repository_a_newer_jj_changed_log
 ) -> None:
     give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
 
-    with _record_warnings() as warnings:
+    with _record_info_logs() as info_logs:
         unstarted_workspace_service.maybe_refresh_workspace_diff(jj_workspace_row.object_id)
 
     message = describe_unsupported_repository_from_status(test_service_collection.dependency_management_service)
-    assert len(warnings) == 1, warnings
-    assert message in warnings[0]
+    assert len(info_logs) == 1, info_logs
+    assert message in info_logs[0]
 
 
 def test_a_diff_refresh_an_agent_asks_for_in_a_stale_workspace_marks_it_stale_and_logs_once(
@@ -198,11 +198,11 @@ def test_a_diff_refresh_an_agent_asks_for_in_a_stale_workspace_marks_it_stale_an
     workspace_id = jj_workspace_row.object_id
     make_workspace_stale(jj_binary, jj_colocated_repo.path, _checkout(jj_workspace_row))
 
-    with _record_warnings() as warnings:
+    with _record_info_logs() as info_logs:
         unstarted_workspace_service.maybe_refresh_workspace_diff(workspace_id)
 
-    assert len(warnings) == 1, warnings
-    assert "is stale" in warnings[0]
+    assert len(info_logs) == 1, info_logs
+    assert "is stale" in info_logs[0]
     assert _scan_for_state(unstarted_workspace_service, workspace_id).is_working_copy_stale
 
 

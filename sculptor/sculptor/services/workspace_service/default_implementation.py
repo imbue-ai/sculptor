@@ -1087,7 +1087,7 @@ class DefaultWorkspaceService(WorkspaceService):
         try:
             self.refresh_workspace_diff(workspace_id, include_target_branch_diff=True)
         except VcsCommandError as e:
-            logger.warning("Cannot refresh the diff of workspace {}: {}", workspace_id, e)
+            logger.info("Cannot refresh the diff of workspace {}: {}", workspace_id, e)
 
     def mark_workspace_diff_stale(
         self,
