@@ -6,11 +6,15 @@ workspaces are created. A service built here is never started, so its poller
 scans only when a test asks it to.
 """
 
+import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from queue import Queue
+from typing import Any
 
 import pytest
+from loguru import logger
 
 from sculptor.database.models import Workspace
 from sculptor.database.workspace_enums import WorkspaceInitializationStrategy
@@ -20,6 +24,7 @@ from sculptor.primitives.constants import ANONYMOUS_ORGANIZATION_REFERENCE
 from sculptor.primitives.ids import RequestID
 from sculptor.primitives.ids import WorkspaceID
 from sculptor.service_collections.service_collection import CompleteServiceCollection
+from sculptor.services.jj_availability import describe_unsupported_repository_from_status
 from sculptor.services.user_config.user_config import get_user_config_instance
 from sculptor.services.user_config.user_config import set_user_config_instance
 from sculptor.services.workspace_service.default_implementation import DefaultWorkspaceService
@@ -27,6 +32,7 @@ from sculptor.services.workspace_service.vcs.data_types import CheckoutSpec
 from sculptor.services.workspace_service.vcs.errors import JjWorkingCopyStaleError
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
+from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
 from sculptor.web.data_types import StreamingUpdateSourceTypes
@@ -144,6 +150,83 @@ def test_a_diff_refresh_that_finds_the_working_copy_stale_marks_it_and_a_later_r
 
     assert marked.is_working_copy_stale
     assert not cleared.is_working_copy_stale
+
+
+@contextmanager
+def _record_info_logs() -> Iterator[list[str]]:
+    """The text of each info log this thread writes, passing every log through unchanged.
+
+    Reads the message before any sink formats it, because the session's JSON log
+    sink blanks a record's message before sinks added later see it. Like loguru,
+    it formats a message only when the call passes arguments. Other threads, such
+    as the pollers of the started services, log about the same workspaces, so
+    their logs are left out.
+    """
+    original_log_func = getattr(logger, "_log")
+    recording_thread_id = threading.get_ident()
+    info_logs: list[str] = []
+
+    def _record(level: str, flag: int, options: tuple[int, ...], message: str, args: tuple, kwargs: dict) -> Any:
+        if level == "INFO" and threading.get_ident() == recording_thread_id:
+            info_logs.append(message.format(*args, **kwargs) if args or kwargs else message)
+        return original_log_func(level, flag, options, message, args, kwargs)
+
+    setattr(logger, "_log", _record)
+    try:
+        yield info_logs
+    finally:
+        setattr(logger, "_log", original_log_func)
+
+
+def test_record_info_logs_keeps_only_the_logs_of_the_thread_that_records() -> None:
+    other_thread = threading.Thread(target=lambda: logger.info("from another thread"))
+
+    with _record_info_logs() as info_logs:
+        other_thread.start()
+        other_thread.join()
+        logger.info("from this thread")
+
+    assert info_logs == ["from this thread"]
+
+
+def test_record_info_logs_keeps_a_log_without_arguments_as_written() -> None:
+    with _record_info_logs() as info_logs:
+        logger.info("a {literal} brace")
+
+    assert info_logs == ["a {literal} brace"]
+
+
+def test_a_diff_refresh_an_agent_asks_for_in_a_repository_a_newer_jj_changed_logs_sculptors_message_once(
+    unstarted_workspace_service: DefaultWorkspaceService,
+    test_service_collection: CompleteServiceCollection,
+    jj_workspace_row: Workspace,
+    jj_colocated_repo: JjColocatedRepo,
+) -> None:
+    give_repository_a_format_this_jj_does_not_support(jj_colocated_repo.path)
+
+    with _record_info_logs() as info_logs:
+        unstarted_workspace_service.maybe_refresh_workspace_diff(jj_workspace_row.object_id)
+
+    message = describe_unsupported_repository_from_status(test_service_collection.dependency_management_service)
+    assert len(info_logs) == 1, info_logs
+    assert message in info_logs[0]
+
+
+def test_a_diff_refresh_an_agent_asks_for_in_a_stale_workspace_marks_it_stale_and_logs_once(
+    unstarted_workspace_service: DefaultWorkspaceService,
+    jj_workspace_row: Workspace,
+    jj_binary: JjBinary,
+    jj_colocated_repo: JjColocatedRepo,
+) -> None:
+    workspace_id = jj_workspace_row.object_id
+    make_workspace_stale(jj_binary, jj_colocated_repo.path, _checkout(jj_workspace_row))
+
+    with _record_info_logs() as info_logs:
+        unstarted_workspace_service.maybe_refresh_workspace_diff(workspace_id)
+
+    assert len(info_logs) == 1, info_logs
+    assert "is stale" in info_logs[0]
+    assert _scan_for_state(unstarted_workspace_service, workspace_id).is_working_copy_stale
 
 
 def test_reading_the_revisions_of_a_stale_workspace_marks_it_stale_and_serves_them_as_last_recorded(

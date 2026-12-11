@@ -1084,7 +1084,10 @@ class DefaultWorkspaceService(WorkspaceService):
         # Future: could check if files actually changed before regenerating
         # For now, always refresh.  Always include the target-branch diff so the
         # frontend "All changes" view stays up-to-date without extra requests.
-        self.refresh_workspace_diff(workspace_id, include_target_branch_diff=True)
+        try:
+            self.refresh_workspace_diff(workspace_id, include_target_branch_diff=True)
+        except VcsCommandError as e:
+            logger.info("Cannot refresh the diff of workspace {}: {}", workspace_id, e)
 
     def mark_workspace_diff_stale(
         self,

@@ -405,9 +405,9 @@ class WorkspaceBranchPoller:
         try:
             self._refresh_diff_on_branch_change(workspace_id)
         except ExpectedError as e:
-            # Expected/transient: git lock contention, workspace deleted between
-            # detection and refresh, process timeout. The user sees a stale diff
-            # until the next branch change or an agent-initiated refresh.
+            # Expected, such as the workspace being deleted between detection and
+            # refresh. The user sees a stale diff until the next branch change or
+            # an agent-initiated refresh.
             logger.warning("Failed to refresh workspace diff on branch change: {}", e)
 
     def _prune(

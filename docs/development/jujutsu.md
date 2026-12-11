@@ -1141,7 +1141,11 @@ Where the code differs from sections D1 to D12, and why:
   - the jj poller shows it on each of the repository's workspaces, as a banner
     above the panels, until a scan reads the repository again;
   - reads that show the user nothing, such as deleting a jj workspace, the turn
-    diff and PR polling, log it.
+    diff and PR polling, log it;
+  - a refresh of the workspace's diff that runs alongside other work, such as
+    one after an agent's tool result, logs it and lets that work go on, so an
+    agent keeps running and finishes its turn. A stale working copy and every
+    other jj or git command failure are treated the same way.
 
   Resuming an agent in a jj workspace that already has its checkout is not
   refused: the reads it makes that load the repository, such as `GH_REPO` and
