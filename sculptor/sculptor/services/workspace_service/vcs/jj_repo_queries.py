@@ -168,8 +168,8 @@ def list_workspaces(jj: JjCli, repo_dir: Path) -> list[JjWorkspaceEntry]:
     )
     entries: list[JjWorkspaceEntry] = []
     for line in result.stdout.splitlines():
-        name, root = line.split("\t")
-        entries.append(JjWorkspaceEntry(name=json.loads(name), root=Path(json.loads(root))))
+        name, root = (json.loads(field) for field in line.split("\t"))
+        entries.append(JjWorkspaceEntry(name=name, root=None if root is None else Path(root)))
     return entries
 
 

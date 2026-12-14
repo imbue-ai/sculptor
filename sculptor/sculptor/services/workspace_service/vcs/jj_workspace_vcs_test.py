@@ -35,6 +35,7 @@ from sculptor.testing.jj_repos import JJ_TEST_USER_NAME
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import colocate_with_jj
+from sculptor.testing.jj_repos import erase_recorded_workspace_roots
 from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_github_looking_origin
 from sculptor.testing.jj_repos import make_workspace_stale
@@ -324,6 +325,17 @@ def test_create_checkout_replaces_a_lost_workspace_of_the_same_name(
     assert _workspace_roots_by_name(jj_binary, jj_colocated_repo.path)[second_spec.checkout_name] == (
         second_spec.checkout_path
     )
+
+
+def test_create_checkout_adds_a_workspace_to_a_repository_whose_workspaces_have_no_recorded_root(
+    jj_vcs: JjWorkspaceVcs, jj_binary: JjBinary, jj_colocated_repo: JjColocatedRepo
+) -> None:
+    erase_recorded_workspace_roots(jj_colocated_repo.path)
+    spec = _spec(jj_colocated_repo, jj_colocated_repo.path.parent / "env" / "code")
+
+    jj_vcs.create_checkout(spec)
+
+    assert _workspace_roots_by_name(jj_binary, jj_colocated_repo.path)[spec.checkout_name] == spec.checkout_path
 
 
 def test_create_checkout_requires_a_base(jj_vcs: JjWorkspaceVcs, jj_colocated_repo: JjColocatedRepo) -> None:
@@ -1332,8 +1344,13 @@ def test_remove_checkout_never_forgets_the_targets_own_name(
     assert _local_bookmark_names(jj_binary, jj_colocated_repo.path) == {"main"}
 
 
+@pytest.mark.parametrize("are_workspace_roots_recorded", [True, False])
 def test_remove_checkout_keeps_a_bookmark_on_another_live_workspaces_stack(
-    jj_vcs: JjWorkspaceVcs, stacked_checkout: CheckoutLocation, jj_binary: JjBinary, jj_colocated_repo: JjColocatedRepo
+    jj_vcs: JjWorkspaceVcs,
+    stacked_checkout: CheckoutLocation,
+    jj_binary: JjBinary,
+    jj_colocated_repo: JjColocatedRepo,
+    are_workspace_roots_recorded: bool,
 ) -> None:
     other_workspace = jj_colocated_repo.path.parent / "other"
     _jj(
@@ -1348,6 +1365,8 @@ def test_remove_checkout_keeps_a_bookmark_on_another_live_workspaces_stack(
         "lower",
         str(other_workspace),
     )
+    if not are_workspace_roots_recorded:
+        erase_recorded_workspace_roots(jj_colocated_repo.path)
 
     jj_vcs.remove_checkout(stacked_checkout, target_ref=_BASE, created_ref_name="upper", deletion_policy="always")
 

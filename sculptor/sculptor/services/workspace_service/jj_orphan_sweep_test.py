@@ -9,7 +9,16 @@ from sculptor.services.workspace_service.vcs.jj_cli import JjCli
 from sculptor.testing.jj_repos import JjBinary
 from sculptor.testing.jj_repos import JjColocatedRepo
 from sculptor.testing.jj_repos import describe_unsupported_repository_in_tests
+from sculptor.testing.jj_repos import erase_recorded_workspace_roots
 from sculptor.testing.jj_repos import run_jj
+
+
+def _make_jj_cli(jj_binary: JjBinary, concurrency_group: ConcurrencyGroup) -> JjCli:
+    return JjCli(
+        concurrency_group,
+        lambda tool: str(jj_binary.path) if tool is Dependency.JJ else None,
+        describe_unsupported_repository=describe_unsupported_repository_in_tests,
+    )
 
 
 def _add_jj_workspace(jj_binary: JjBinary, repo: JjColocatedRepo, name: str, root: Path) -> None:
@@ -31,11 +40,7 @@ def test_only_a_sculptor_workspace_with_no_directory_and_no_live_owner_is_forgot
     test_root_concurrency_group: ConcurrencyGroup,
     tmp_path: Path,
 ) -> None:
-    jj = JjCli(
-        test_root_concurrency_group,
-        lambda tool: str(jj_binary.path) if tool is Dependency.JJ else None,
-        describe_unsupported_repository=describe_unsupported_repository_in_tests,
-    )
+    jj = _make_jj_cli(jj_binary, test_root_concurrency_group)
     orphan = str(WorkspaceID())
     live_without_directory = str(WorkspaceID())
     unowned_with_directory = str(WorkspaceID())
@@ -52,3 +57,25 @@ def test_only_a_sculptor_workspace_with_no_directory_and_no_live_owner_is_forgot
     assert _list_jj_workspace_names(jj_binary, jj_colocated_repo.path) == sorted(
         ["default", live_without_directory, unowned_with_directory, users_own_without_directory]
     )
+
+
+def test_a_sculptor_workspace_whose_root_jj_never_recorded_is_kept_while_an_orphan_beside_it_is_forgotten(
+    jj_binary: JjBinary,
+    jj_colocated_repo: JjColocatedRepo,
+    test_root_concurrency_group: ConcurrencyGroup,
+    tmp_path: Path,
+) -> None:
+    jj = _make_jj_cli(jj_binary, test_root_concurrency_group)
+    unrecorded = str(WorkspaceID())
+    orphan = str(WorkspaceID())
+    environments = tmp_path / "environments"
+    _add_jj_workspace(jj_binary, jj_colocated_repo, unrecorded, environments / unrecorded / "code")
+    erase_recorded_workspace_roots(jj_colocated_repo.path)
+    _add_jj_workspace(jj_binary, jj_colocated_repo, orphan, environments / orphan / "code")
+    for name in (unrecorded, orphan):
+        shutil.rmtree(environments / name)
+
+    forgotten = forget_orphaned_jj_workspaces(jj, jj_colocated_repo.path, live_workspace_ids=set())
+
+    assert forgotten == [orphan]
+    assert _list_jj_workspace_names(jj_binary, jj_colocated_repo.path) == sorted(["default", unrecorded])

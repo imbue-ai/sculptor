@@ -36,6 +36,7 @@ from sculptor.testing.jj_repos import JjIsolatedEnv
 from sculptor.testing.jj_repos import JjWorkspace
 from sculptor.testing.jj_repos import add_bare_origin
 from sculptor.testing.jj_repos import colocate_with_jj
+from sculptor.testing.jj_repos import erase_recorded_workspace_roots
 from sculptor.testing.jj_repos import give_repository_a_format_this_jj_does_not_support
 from sculptor.testing.jj_repos import make_workspace_stale
 from sculptor.testing.jj_repos import run_jj
@@ -85,7 +86,7 @@ def _bookmarks_named(bookmarks: list[JjBookmark], name: str) -> list[JjBookmark]
     return [bookmark for bookmark in bookmarks if bookmark.name == name]
 
 
-def _workspaces_by_name(jj_cli: JjCli, repo_dir: Path) -> dict[str, Path]:
+def _workspaces_by_name(jj_cli: JjCli, repo_dir: Path) -> dict[str, Path | None]:
     return {entry.name: entry.root for entry in list_workspaces(jj_cli, repo_dir)}
 
 
@@ -352,6 +353,14 @@ def test_list_workspaces_still_lists_a_workspace_whose_root_was_deleted(
     shutil.rmtree(jj_workspace.path)
 
     assert jj_workspace.name in _workspaces_by_name(jj_cli, jj_colocated_repo.path)
+
+
+def test_list_workspaces_reports_no_root_for_a_workspace_whose_root_jj_never_recorded(
+    jj_cli: JjCli, jj_colocated_repo: JjColocatedRepo, jj_workspace: JjWorkspace
+) -> None:
+    erase_recorded_workspace_roots(jj_colocated_repo.path)
+
+    assert _workspaces_by_name(jj_cli, jj_colocated_repo.path) == {"default": None, jj_workspace.name: None}
 
 
 def test_list_workspaces_reports_a_name_jj_would_quote_as_the_raw_name(
