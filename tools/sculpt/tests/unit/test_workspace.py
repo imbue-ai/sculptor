@@ -1062,3 +1062,20 @@ def test_workspace_set_target_unknown_workspace_exits_without_patching(runner: C
 
     assert result.exit_code == 1
     assert not patch_route.called
+
+
+@respx.mock
+def test_workspace_rename_surfaces_why_the_server_refused_the_rename(runner: CliRunner) -> None:
+    """The workspace can be deleted between resolving its ID and renaming it."""
+    _mock_session()
+    _mock_recent_workspaces()
+    respx.patch("http://localhost:5050/api/v1/workspaces/ws_test123").mock(
+        return_value=Response(404, json={"detail": "Workspace ws_test123 not found"})
+    )
+
+    result = runner.invoke(app, ["workspace", "rename", "ws_test123", "New name"])
+
+    assert result.exit_code == 1
+    output = result.output + (result.stderr or "")
+    assert "Workspace ws_test123 not found" in output
+    assert "No response from server" not in output

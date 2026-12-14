@@ -362,18 +362,13 @@ def rename(
     )
     resolved_id = ws.object_id
 
-    request = UpdateWorkspaceRequest(description=description)
-
-    try:
-        result = update_workspace.sync(workspace_id=resolved_id, client=client, body=request)  # type: ignore[arg-type]
-    except httpx.ConnectError:
-        handle_connection_error(json_output)
-
-    if result is None:
-        cli_error("Failed to rename workspace", detail="No response from server", json_output=json_output)
-
-    if isinstance(result, HTTPValidationError):
-        cli_error("Validation error", detail=str(result), json_output=json_output)
+    _update_workspace_or_exit(
+        client=client,
+        workspace_id=resolved_id,
+        request=UpdateWorkspaceRequest(description=description),
+        failure_message="Failed to rename workspace",
+        json_output=json_output,
+    )
 
     if json_output:
         output = WorkspaceRenameOutput(id=resolved_id, description=description)
