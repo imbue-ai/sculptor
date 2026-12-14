@@ -131,6 +131,9 @@ sculpt run --model opus --name "Fix bug" "Fix the login bug" --json
 sculpt workspace show <id> --json
 sculpt agent show <id> --json
 
+# Change the branch a workspace's diff and PR are measured against
+sculpt workspace set-target <workspace-id> origin/my-base-branch
+
 # Send a message to an agent (any workspace; keeps the agent's model)
 sculpt agent send <agent-id> "Please also update the tests" --json
 
@@ -160,6 +163,15 @@ the user's repo:
 | `clone`    | Separate clone with shared git object store; remotes mirrored. Isolated.    | disposable experiments, risky changes        |
 | `worktree` | Real `git worktree`; `.git` shared. Commits land in user's repo instantly.  | normal feature work (the default)            |
 | `in_place` | None — agent edits the user's actual checkout.                              | coordination tasks on the live checkout      |
+
+A workspace also has a **target branch**: what its diff and any PR are
+measured against. Sculptor picks it from the repo at creation (origin's default
+branch, such as `origin/main`) unless you pass `--target-branch`. Unlike the
+strategy, it can change later with `sculpt workspace set-target <id> <branch>`
+— for example, to measure against the branch you stacked on, or to go back to
+`origin/main` once that branch merges. A jj workspace's target must be one of
+the repository's bookmarks, such as `main@origin`. `workspace list --json`
+reports it as `target_branch`.
 
 ### Finding a workspace's files
 

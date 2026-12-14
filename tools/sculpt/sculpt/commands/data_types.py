@@ -100,6 +100,13 @@ class WorkspaceRenameOutput(BaseModel):
     description: str = Field(description="New workspace description")
 
 
+class WorkspaceSetTargetOutput(BaseModel):
+    """Output of ``sculpt workspace set-target --json``."""
+
+    id: str = Field(description="Retargeted workspace ID")
+    target_branch: str = Field(description="New diff/merge target branch")
+
+
 class WorkspaceDeleteOutput(BaseModel):
     """Output of ``sculpt workspace delete --json``."""
 

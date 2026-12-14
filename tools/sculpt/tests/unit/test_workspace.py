@@ -981,3 +981,84 @@ class TestWorkspaceDelete:
         result = runner.invoke(app, ["workspace", "delete", "nonexistent", "--yes"])
 
         assert result.exit_code == 1
+
+
+def _mock_recent_workspaces() -> None:
+    respx.get("http://localhost:5050/api/v1/workspaces/recent").mock(
+        return_value=Response(200, json={"workspaces": [_recent_workspace_dict()]})
+    )
+
+
+@respx.mock
+def test_workspace_set_target_patches_only_the_target_of_the_prefix_matched_workspace(runner: CliRunner) -> None:
+    _mock_session()
+    _mock_recent_workspaces()
+    patch_route = respx.patch("http://localhost:5050/api/v1/workspaces/ws_test123").mock(
+        return_value=Response(200, json=_workspace_response_dict(target_branch="origin/feature"))
+    )
+
+    result = runner.invoke(app, ["workspace", "set-target", "ws_test", "origin/feature"])
+
+    assert result.exit_code == 0, result.output + (result.stderr or "")
+    assert json.loads(patch_route.calls[0].request.content) == {"targetBranch": "origin/feature"}
+    assert "Workspace ws_test123 now targets 'origin/feature'." in result.stdout
+
+
+@respx.mock
+def test_workspace_set_target_json_reports_the_workspace_and_its_new_target(runner: CliRunner) -> None:
+    _mock_session()
+    _mock_recent_workspaces()
+    respx.patch("http://localhost:5050/api/v1/workspaces/ws_test123").mock(
+        return_value=Response(200, json=_workspace_response_dict(target_branch="main@origin"))
+    )
+
+    result = runner.invoke(app, ["workspace", "set-target", "ws_test123", "main@origin", "--json"])
+
+    assert result.exit_code == 0, result.output + (result.stderr or "")
+    assert json.loads(result.stdout) == {"id": "ws_test123", "target_branch": "main@origin"}
+
+
+@respx.mock
+def test_workspace_set_target_surfaces_why_the_server_refused_the_target(runner: CliRunner) -> None:
+    """A jj workspace accepts only its repository's target candidates, and the server says so with a 400."""
+    _mock_session()
+    _mock_recent_workspaces()
+    respx.patch("http://localhost:5050/api/v1/workspaces/ws_test123").mock(
+        return_value=Response(
+            400,
+            json={"detail": "'feature' is not a bookmark this workspace can target; choose one such as main@origin"},
+        )
+    )
+
+    result = runner.invoke(app, ["workspace", "set-target", "ws_test123", "feature"])
+
+    assert result.exit_code == 1
+    output = result.output + (result.stderr or "")
+    assert "'feature' is not a bookmark this workspace can target" in output
+    assert "No response from server" not in output
+
+
+@respx.mock
+def test_workspace_set_target_connection_error_mentions_port_hint(runner: CliRunner) -> None:
+    _mock_session()
+    _mock_recent_workspaces()
+    respx.patch("http://localhost:5050/api/v1/workspaces/ws_test123").mock(
+        side_effect=ConnectError("Connection refused")
+    )
+
+    result = runner.invoke(app, ["workspace", "set-target", "ws_test123", "origin/feature"])
+
+    assert result.exit_code == 1
+    assert "SCULPT_API_PORT" in result.stderr
+
+
+@respx.mock
+def test_workspace_set_target_unknown_workspace_exits_without_patching(runner: CliRunner) -> None:
+    _mock_session()
+    _mock_recent_workspaces()
+    patch_route = respx.patch(url__regex=r"http://localhost:5050/api/v1/workspaces/.*")
+
+    result = runner.invoke(app, ["workspace", "set-target", "nonexistent", "origin/feature"])
+
+    assert result.exit_code == 1
+    assert not patch_route.called
