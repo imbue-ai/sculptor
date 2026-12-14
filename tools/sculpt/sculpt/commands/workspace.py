@@ -25,8 +25,10 @@ from sculpt.commands.data_types import WorkspaceDeleteOutput
 from sculpt.commands.data_types import WorkspaceListItem
 from sculpt.commands.data_types import WorkspaceListProjectItem
 from sculpt.commands.data_types import WorkspaceRenameOutput
+from sculpt.commands.data_types import WorkspaceSetTargetOutput
 from sculpt.commands.data_types import WorkspaceShowOutput
 from sculpt.formatting import cli_error
+from sculpt.formatting import extract_error_detail
 from sculpt.formatting import format_datetime
 from sculpt.formatting import format_table
 from sculpt.formatting import handle_connection_error
@@ -360,18 +362,13 @@ def rename(
     )
     resolved_id = ws.object_id
 
-    request = UpdateWorkspaceRequest(description=description)
-
-    try:
-        result = update_workspace.sync(workspace_id=resolved_id, client=client, body=request)  # type: ignore[arg-type]
-    except httpx.ConnectError:
-        handle_connection_error(json_output)
-
-    if result is None:
-        cli_error("Failed to rename workspace", detail="No response from server", json_output=json_output)
-
-    if isinstance(result, HTTPValidationError):
-        cli_error("Validation error", detail=str(result), json_output=json_output)
+    _update_workspace_or_exit(
+        client=client,
+        workspace_id=resolved_id,
+        request=UpdateWorkspaceRequest(description=description),
+        failure_message="Failed to rename workspace",
+        json_output=json_output,
+    )
 
     if json_output:
         output = WorkspaceRenameOutput(id=resolved_id, description=description)
@@ -379,6 +376,68 @@ def rename(
         return
 
     typer.echo(f"Workspace {resolved_id} renamed to '{description}'.")
+
+
+@workspace_app.command("set-target")
+def set_target(
+    workspace_id: str = typer.Argument(..., help="Workspace ID or prefix"),
+    target_branch: str = typer.Argument(
+        ..., help="New diff/merge target, e.g. origin/main; for jj, a bookmark such as main@origin"
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Output as JSON"),
+    base_url: str | None = typer.Option(None, "--base-url", "-u", help="The Sculptor server URL"),
+) -> None:
+    """Change the branch a workspace's diff and pull request are measured against."""
+    base_url = base_url or get_default_base_url()
+    client = get_authenticated_client(base_url, json_output)
+
+    workspaces = _fetch_recent_workspaces(client, json_output)
+    ws = resolve_by_prefix(
+        workspace_id,
+        workspaces,
+        lambda w: w.object_id,
+        resource_noun="workspace",
+        json_output=json_output,
+        label_getter=lambda w: w.description,
+    )
+    resolved_id = ws.object_id
+
+    _update_workspace_or_exit(
+        client=client,
+        workspace_id=resolved_id,
+        request=UpdateWorkspaceRequest(target_branch=target_branch),
+        failure_message="Failed to change workspace target",
+        json_output=json_output,
+    )
+
+    if json_output:
+        output = WorkspaceSetTargetOutput(id=resolved_id, target_branch=target_branch)
+        typer.echo(output.model_dump_json())
+        return
+
+    typer.echo(f"Workspace {resolved_id} now targets '{target_branch}'.")
+
+
+def _update_workspace_or_exit(
+    *, client: Client, workspace_id: str, request: UpdateWorkspaceRequest, failure_message: str, json_output: bool
+) -> None:
+    """Apply `request` to the workspace, or exit with the reason the server gave for refusing it."""
+    try:
+        response = update_workspace.sync_detailed(workspace_id=workspace_id, client=client, body=request)  # type: ignore[arg-type]
+    except httpx.ConnectError:
+        handle_connection_error(json_output)
+
+    result = response.parsed
+    if isinstance(result, HTTPValidationError):
+        cli_error("Validation error", detail=str(result), json_output=json_output)
+
+    if result is None:
+        cli_error(
+            failure_message,
+            detail=extract_error_detail(response.content)
+            or f"Unexpected response from server (status {response.status_code})",
+            json_output=json_output,
+        )
 
 
 @workspace_app.command("delete")

@@ -64,3 +64,10 @@ def test_schema_models_produce_valid_json_roundtrip() -> None:
     )
     roundtripped = WorkspaceCreateOutput.model_validate_json(output.model_dump_json())
     assert roundtripped == output
+
+
+def test_schema_workspace_set_target_describes_id_and_target_branch() -> None:
+    result = runner.invoke(app, ["schema", "workspace.set-target"])
+
+    assert result.exit_code == 0, result.output
+    assert set(json.loads(result.stdout)["properties"]) == {"id", "target_branch"}

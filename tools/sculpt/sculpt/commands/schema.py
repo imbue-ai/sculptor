@@ -27,6 +27,7 @@ from sculpt.commands.data_types import WorkspaceDeleteOutput
 from sculpt.commands.data_types import WorkspaceListItem
 from sculpt.commands.data_types import WorkspaceListProjectItem
 from sculpt.commands.data_types import WorkspaceRenameOutput
+from sculpt.commands.data_types import WorkspaceSetTargetOutput
 from sculpt.commands.data_types import WorkspaceShowOutput
 
 schema_app = typer.Typer(
@@ -72,6 +73,10 @@ _SCHEMAS: dict[str, dict[str, Any]] = {
     "workspace.rename": _object_schema(
         WorkspaceRenameOutput,
         "Output of `sculpt workspace rename --json`",
+    ),
+    "workspace.set-target": _object_schema(
+        WorkspaceSetTargetOutput,
+        "Output of `sculpt workspace set-target --json`",
     ),
     "workspace.delete": _object_schema(
         WorkspaceDeleteOutput,
