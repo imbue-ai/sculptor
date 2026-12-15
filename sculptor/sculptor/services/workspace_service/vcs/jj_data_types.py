@@ -45,7 +45,9 @@ class JjWorkspaceEntry(FrozenModel):
     """A workspace the repository records, as `jj workspace list` reports it."""
 
     name: str
-    root: Path = Field(description="Absolute")
+    root: Path | None = Field(
+        description="Absolute; None when jj recorded no root, as for a workspace made before jj 0.38.0"
+    )
 
 
 class JjStackRevision(FrozenModel):

@@ -165,6 +165,15 @@ def give_repository_a_format_this_jj_does_not_support(repo_path: Path) -> None:
     (repo_path / ".jj" / "repo" / "op_store" / "type").write_text("a_newer_op_store")
 
 
+def erase_recorded_workspace_roots(repo_path: Path) -> None:
+    """Delete the repository's record of where its workspaces are, as if a jj older than 0.38.0 had made them all.
+
+    jj recreates the missing workspace store empty, so it then knows each existing
+    workspace by name only. A workspace added afterwards has its root recorded.
+    """
+    shutil.rmtree(repo_path / ".jj" / "repo" / "workspace_store")
+
+
 @pytest.fixture(scope="session")
 def jj_binary() -> JjBinary:
     return require_jj_binary(default_jj_binary_candidates())
