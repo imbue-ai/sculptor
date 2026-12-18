@@ -11,7 +11,7 @@ license = { text = "MIT" }
 dependencies = [
     # Dependencies for the generated API client
     "attrs>=26.1.0",
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     # Models
     "pydantic>=2.14.1",
     # CLI framework
