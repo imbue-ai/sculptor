@@ -78,15 +78,15 @@ PI_PIN = PiPin(
     platforms={
         "darwin-arm64": PlatformPin(
             asset="pi-darwin-arm64.tar.gz",
-            sha256="d5e34f47eea56ec0aad6ef1a3bebb7256dc33392cae5b642f51a35a8443604c4",
+            sha256="fbf4a8baf545d3f020c75f69bc4a4222ccad5c30a526c17d54716d7c7069f208",
         ),
         "darwin-x64": PlatformPin(
             asset="pi-darwin-x64.tar.gz",
-            sha256="54f3bfabcac202c0787aa80e5948798e4d35afeed8e492dab8e11e1cad21eccb",
+            sha256="9f80ba641a765dbc97279397f41b635e0a2888094fca70031c132852756e6bcb",
         ),
         "linux-x64": PlatformPin(
             asset="pi-linux-x64.tar.gz",
-            sha256="acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0",
+            sha256="993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966",
         ),
     },
 )

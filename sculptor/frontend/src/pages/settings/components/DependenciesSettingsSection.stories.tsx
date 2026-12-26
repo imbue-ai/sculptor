@@ -14,7 +14,7 @@ const piNotInstalled = {
   version: null,
   isOverride: false,
   mode: null,
-  versionRange: { minVersion: "1.8.0", maxVersion: "1.8.0", recommendedVersion: "1.8.0" },
+  versionRange: { minVersion: "1.12.0", maxVersion: "1.12.0", recommendedVersion: "1.12.0" },
   isVersionInRange: null,
 } as const;
 
